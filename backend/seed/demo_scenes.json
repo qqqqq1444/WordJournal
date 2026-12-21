@@ -1,0 +1,45 @@
+{
+  "demos": [
+    {"name": "desk", "file": "desk.jpg", "title": "书桌一角", "subtitle": "咖啡、电脑和一株小绿植"},
+    {"name": "cafe", "file": "cafe.jpg", "title": "午后咖啡馆", "subtitle": "窗边、蛋糕和一杯拿铁"},
+    {"name": "park", "file": "park.jpg", "title": "公园散步", "subtitle": "长椅、彩虹和飞过的小鸟"}
+  ],
+  "scenes": {
+    "desk": {
+      "words": [
+        {"word": "laptop", "bbox": [0.27, 0.30, 0.42, 0.36], "confidence": 0.97},
+        {"word": "coffee", "bbox": [0.735, 0.505, 0.12, 0.14], "confidence": 0.95},
+        {"word": "notebook", "bbox": [0.08, 0.715, 0.31, 0.20], "confidence": 0.94},
+        {"word": "pen", "bbox": [0.42, 0.775, 0.26, 0.07], "confidence": 0.92},
+        {"word": "glasses", "bbox": [0.54, 0.725, 0.19, 0.11], "confidence": 0.93},
+        {"word": "plant", "bbox": [0.81, 0.185, 0.145, 0.34], "confidence": 0.96},
+        {"word": "lamp", "bbox": [0.04, 0.185, 0.18, 0.41], "confidence": 0.94},
+        {"word": "book", "bbox": [0.70, 0.755, 0.205, 0.15], "confidence": 0.91}
+      ]
+    },
+    "cafe": {
+      "words": [
+        {"word": "window", "bbox": [0.075, 0.11, 0.35, 0.42], "confidence": 0.95},
+        {"word": "chair", "bbox": [0.70, 0.30, 0.19, 0.40], "confidence": 0.94},
+        {"word": "coffee", "bbox": [0.45, 0.60, 0.12, 0.16], "confidence": 0.97},
+        {"word": "cake", "bbox": [0.61, 0.62, 0.14, 0.15], "confidence": 0.96},
+        {"word": "bread", "bbox": [0.29, 0.66, 0.16, 0.15], "confidence": 0.93},
+        {"word": "milk", "bbox": [0.19, 0.56, 0.08, 0.21], "confidence": 0.94},
+        {"word": "cup", "bbox": [0.445, 0.605, 0.13, 0.15], "confidence": 0.92},
+        {"word": "table", "bbox": [0.05, 0.71, 0.90, 0.24], "confidence": 0.98}
+      ]
+    },
+    "park": {
+      "words": [
+        {"word": "tree", "bbox": [0.06, 0.28, 0.30, 0.46], "confidence": 0.97},
+        {"word": "bench", "bbox": [0.40, 0.62, 0.27, 0.16], "confidence": 0.95},
+        {"word": "bird", "bbox": [0.60, 0.25, 0.10, 0.10], "confidence": 0.94},
+        {"word": "flower", "bbox": [0.72, 0.74, 0.22, 0.18], "confidence": 0.93},
+        {"word": "cloud", "bbox": [0.36, 0.10, 0.22, 0.10], "confidence": 0.96},
+        {"word": "rainbow", "bbox": [0.66, 0.16, 0.30, 0.30], "confidence": 0.95},
+        {"word": "path", "bbox": [0.42, 0.68, 0.16, 0.30], "confidence": 0.92},
+        {"word": "grass", "bbox": [0.05, 0.72, 0.90, 0.24], "confidence": 0.98}
+      ]
+    }
+  }
+}
