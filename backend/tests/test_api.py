@@ -71,7 +71,7 @@ def _bus_bytes() -> bytes:
 def test_health_and_demos(client):
     h = client.get("/api/health").json()
     assert h["ok"] is True
-    assert h["version"] == "0.2.0"
+    assert h["version"] == "0.3.0"
     assert h["provider"] == "local-clip"
     assert h["mock"] is False
     assert h["model"] == "clip-vision-q4.onnx"
@@ -284,6 +284,131 @@ def test_stats_aggregates(client):
     assert s["top_words"]
     assert {c["name"] for c in s["collections"]} >= {"默认", "今日", "食物"}
     assert s["provider"] == "local-clip" and s["mock"] is False
+
+
+def test_journal_swap_reorder_and_pagination(client):
+    """拖动交换：sort_order 互换、筛选与偏移游标分页保持稳定、非法请求校验。"""
+    words = ["apple", "banana", "bread", "cake", "coffee", "milk", "tree", "flower", "bird", "cat", "car", "book", "pen", "key", "map"]
+    created = []
+    for i, w in enumerate(words):
+        r = client.post(
+            "/api/journal",
+            json={"word": w, "collection": "交换" if i < 10 else "其它", "note": f"swap-{i}"},
+        )
+        assert r.status_code == 201, r.text
+        created.append(r.json())
+
+    # 新收藏在前，sort_order 递增
+    page1 = client.get("/api/journal", params={"collection": "交换", "limit": 4}).json()
+    assert page1["total"] == 10
+    assert [it["word"] for it in page1["items"]] == ["cat", "bird", "flower", "tree"]
+    assert page1["next_cursor"] == 4
+    cat = page1["items"][0]
+    tree = page1["items"][3]
+
+    # 交换「交换」合集里的第一条 cat 与第八条 bread（跨页）
+    all_filtered = client.get("/api/journal", params={"collection": "交换", "limit": 50}).json()["items"]
+    bread = next(it for it in all_filtered if it["word"] == "bread")
+    old_cat_sort, old_bread_sort = cat["sort_order"], bread["sort_order"]
+    swapped = client.post("/api/journal/swap", json={"a_id": cat["id"], "b_id": bread["id"]})
+    assert swapped.status_code == 200, swapped.text
+    returned = {it["word"]: it for it in swapped.json()["items"]}
+    assert set(returned) == {"cat", "bread"}
+    assert returned["bread"]["sort_order"] == old_cat_sort
+    assert returned["cat"]["sort_order"] == old_bread_sort
+
+    # 交换后顺序变化，并跨页验证偏移游标不重复、不遗漏
+    p1 = client.get("/api/journal", params={"collection": "交换", "limit": 4}).json()
+    assert [it["word"] for it in p1["items"]] == ["bread", "bird", "flower", "tree"]
+    assert p1["next_cursor"] == 4
+    p2 = client.get("/api/journal", params={"collection": "交换", "limit": 4, "cursor": p1["next_cursor"]}).json()
+    assert [it["word"] for it in p2["items"]] == ["milk", "coffee", "cake", "cat"]
+    assert p2["next_cursor"] == 8
+    p3 = client.get("/api/journal", params={"collection": "交换", "limit": 4, "cursor": p2["next_cursor"]}).json()
+    assert [it["word"] for it in p3["items"]] == ["banana", "apple"]
+    assert p3["next_cursor"] is None
+    seen = [it["word"] for page in (p1, p2, p3) for it in page["items"]]
+    assert sorted(seen) == sorted(words[:10])
+
+    # 其它合集不受影响；搜索仍可命中
+    other = client.get("/api/journal", params={"collection": "其它", "limit": 50}).json()
+    assert [it["word"] for it in other["items"]] == ["map", "key", "pen", "book", "car"]
+    assert client.get("/api/journal", params={"q": "swap-2"}).json()["items"][0]["word"] == "bread"
+
+    # 自己交换自己：幂等无变化；记录不存在 404；非法参数 422
+    same = client.post("/api/journal/swap", json={"a_id": tree["id"], "b_id": tree["id"]})
+    assert same.status_code == 200 and len(same.json()["items"]) == 1
+    assert same.json()["items"][0]["sort_order"] == tree["sort_order"]
+    missing = client.post("/api/journal/swap", json={"a_id": cat["id"], "b_id": 999999})
+    assert missing.status_code == 404 and missing.json()["error"]["code"] == "journal_not_found"
+    assert client.post("/api/journal/swap", json={"a_id": 0, "b_id": cat["id"]}).status_code == 422
+    assert client.get("/api/journal", params={"cursor": -1}).status_code == 422
+
+    # 清理，避免影响其它测试
+    for item in created:
+        assert client.delete(f"/api/journal/{item['id']}").status_code == 200
+
+
+def test_journal_migration_backfills_sort_order(tmp_path, monkeypatch):
+    """旧库没有 image_url / sort_order 列时应自动补列、回填并保持原 id DESC 顺序。"""
+    import asyncio
+    import sqlite3
+
+    from app import config
+    from app.db import Database
+
+    db_file = tmp_path / "legacy.db"
+    con = sqlite3.connect(db_file)
+    con.executescript(
+        """
+        CREATE TABLE journal (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            word TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            collection TEXT NOT NULL DEFAULT '默认',
+            color TEXT NOT NULL DEFAULT 'butter',
+            rotation REAL NOT NULL DEFAULT 0,
+            pos_x REAL NOT NULL DEFAULT 0,
+            pos_y REAL NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    now = "2026-12-22 10:00:00"
+    for word in ("cup", "coffee", "bus"):
+        con.execute(
+            "INSERT INTO journal (word, created_at, updated_at) VALUES (?, ?, ?)",
+            (word, now, now),
+        )
+    con.commit()
+    con.close()
+
+    monkeypatch.setattr(config, "DB_PATH", db_file)
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    local = Database()
+
+    async def run():
+        await local.connect()
+        try:
+            cols = {str(r["name"]) for r in await local._require().execute_fetchall("PRAGMA table_info(journal)")}
+            assert {"image_url", "sort_order"}.issubset(cols)
+            page = await local.journal_list(limit=10)
+            assert [it["word"] for it in page["items"]] == ["bus", "coffee", "cup"]
+            assert [it["sort_order"] for it in page["items"]] == [3, 2, 1]
+            assert all(it["image_url"] == "" for it in page["items"])
+
+            swapped = await local.journal_swap(1, 3)
+            assert swapped is not None and [it["word"] for it in swapped] == ["cup", "bus"]
+            assert [it["word"] for it in (await local.journal_list(limit=10))["items"]] == ["cup", "coffee", "bus"]
+
+            added = await local.journal_add({"word": "tree"})
+            assert added["sort_order"] == 4
+            assert [it["word"] for it in (await local.journal_list(limit=10))["items"]] == ["tree", "cup", "coffee", "bus"]
+        finally:
+            await local.close()
+
+    asyncio.run(run())
 
 
 def test_clip_classify_candidates_and_sticker(client):

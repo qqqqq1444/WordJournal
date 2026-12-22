@@ -2,6 +2,29 @@
 
 本项目的显著变更记录在此文件。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.0] - 2026-12-22
+
+手账本中的单词卡片支持拖动交换位置，并把顺序持久化到 SQLite。
+
+### 新增
+
+- 手账卡片拖动交换：桌面端按住卡片移动超过 6px 开始拖动，松手落在另一张已加载卡片上即互换位置；触屏端从卡片左上角握把开始拖动，避免与面板滚动冲突；键盘聚焦握把后可用方向键（←/→/↑/↓）与前一张 / 后一张已加载卡片交换，并保持握把焦点。
+- 视觉与交互反馈：拖动时原位置显示半透明占位，浮动卡片（portal ghost）跟随指针；目标卡片暖橘描边并轻微上浮高亮；松手后通过 Framer Motion `layout` 弹簧动画完成交换；成功 Toast「已与「xxx」交换位置」；手账工具栏提示「拖动卡片交换位置」；拖动结束后短暂拦截 click，不误开词卡；删除按钮与握把不触发整卡拖动；`prefers-reduced-motion` 下关闭弹簧延迟与浮动旋转。
+- 服务端持久化：`journal` 表新增 `sort_order INTEGER NOT NULL DEFAULT 0` 列及索引 `idx_journal_sort(sort_order DESC, id DESC)`；新收藏写入 `MAX(sort_order)+1`（撤销删除恢复的条目回到最前）；旧库启动时自动补列并按 `id` 回填原顺序；手账列表改为 `ORDER BY sort_order DESC, id DESC`。
+- 新接口 `POST /api/journal/swap`（body `{"a_id", "b_id"}`）：用单条 `UPDATE ... CASE` 原子互换两条记录的 `sort_order` 并更新 `updated_at`；任一记录不存在返回 404 `journal_not_found`，同一 id 幂等返回单条；响应 `{items: [...]}`；`JournalItemOut` 新增 `sort_order` 字段。
+
+### 变更
+
+- 手账列表分页由 `id` 游标改为偏移量游标：`cursor` 为偏移量（`ge=0`），`next_cursor = offset + limit`，交换顺序后翻页不重复、不遗漏；`JournalUpdate` 不开放 `sort_order`。
+- 前端使用原生 Pointer Events（不引入拖拽依赖）+ TanStack Query 乐观交换：支持跨页缓存交换，失败时逆交换回滚并 Toast「交换失败，请重试」；成功后以服务端返回条目回填当前页，其它搜索 / 合集查询仅标脏不立即重取，不重置当前分页与滚动位置；搜索或合集筛选下允许交换当前可见的已加载卡片。
+- 版本号升至 `0.3.0`。
+
+### 测试
+
+- 后端 pytest 17 项通过（新增 `test_journal_swap_reorder_and_pagination`、`test_journal_migration_backfills_sort_order`）。
+- 前端 oxlint 0 warning，`tsc -b` 与 `vite build` 通过。
+- Playwright E2E 37 项断言通过（桌面端 27 项 + 移动端 10 项，0 条 console/page error）：新增桌面端拖动 ghost / 占位 / 目标高亮、松手交换并落库、刷新后保持、键盘方向键交换与焦点保持、失败回滚、删除按钮不触发拖动、交换后点击仍打开词卡，以及移动端真实触屏握把拖动交换与刷新后保持；截图更新为 23 张（桌面 14 + 移动 9，新增 `desktop-13/14-journal-*.png` 与 `mobile-08/09-journal-*.png`）。
+
 ## [0.2.0] - 2026-12-22
 
 从 MobileNetV3/ImageNet-1k 闭集分类升级为「CLIP ViT-B/32 零样本 + 400 个日常常用词 + U²-Netp 主体抠图贴纸」。

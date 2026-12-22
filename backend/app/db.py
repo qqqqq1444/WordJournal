@@ -65,6 +65,7 @@ CREATE TABLE IF NOT EXISTS journal (
     rotation REAL NOT NULL DEFAULT 0,
     pos_x REAL NOT NULL DEFAULT 0,
     pos_y REAL NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -133,11 +134,18 @@ class Database:
         await self._load_words()
 
     async def _migrate(self) -> None:
-        """旧库迁移：为 journal 补 image_url 列；清理旧 MobileNetV3 的失效识别缓存。"""
+        """旧库迁移：为 journal 补 image_url / sort_order 列；清理旧 MobileNetV3 的失效识别缓存。"""
         conn = self._require()
         columns = {str(r["name"]) for r in await conn.execute_fetchall("PRAGMA table_info(journal)")}
         if "image_url" not in columns:
             await conn.execute("ALTER TABLE journal ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
+        if "sort_order" not in columns:
+            await conn.execute("ALTER TABLE journal ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+        # 旧记录按 id 回填，保持原先 id DESC（新的在前）的展示顺序；新记录取 MAX(sort_order)+1
+        await conn.execute("UPDATE journal SET sort_order = id WHERE sort_order = 0")
+        await conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_journal_sort ON journal(sort_order DESC, id DESC)"
+        )
         # 旧版 ImageNet 分类缓存（无贴纸 / 旧标签语义）不再复用；示例场景缓存保留
         await conn.execute(
             "DELETE FROM recognitions WHERE demo = 0 AND provider = 'local-classify'"
@@ -355,7 +363,7 @@ class Database:
         SELECT j.id, j.word, COALESCE(w.ipa, '') AS ipa, COALESCE(w.meaning, '') AS meaning,
                COALESCE(w.pos, '') AS pos, COALESCE(w.example, '') AS example,
                COALESCE(w.category, 'object') AS category,
-               j.image_url, j.note, j.collection, j.color, j.rotation, j.pos_x, j.pos_y,
+               j.image_url, j.note, j.collection, j.color, j.rotation, j.pos_x, j.pos_y, j.sort_order,
                j.created_at, j.updated_at
         FROM journal j LEFT JOIN words w ON w.word = j.word COLLATE NOCASE
     """
@@ -369,11 +377,9 @@ class Database:
         collection: str = "",
     ) -> dict[str, Any]:
         conn = self._require()
+        offset = max(0, int(cursor or 0))
         where = []
         params: list[Any] = []
-        if cursor is not None:
-            where.append("j.id < ?")
-            params.append(cursor)
         q = q.strip()
         if q:
             where.append("(j.word LIKE ? OR j.note LIKE ? OR j.collection LIKE ?)")
@@ -388,11 +394,11 @@ class Database:
         )
         total = int(total_rows[0]["c"]) if total_rows else 0
         rows = await conn.execute_fetchall(
-            f"{self._JOURNAL_SELECT}{clause} ORDER BY j.id DESC LIMIT ?",
-            params + [limit + 1],
+            f"{self._JOURNAL_SELECT}{clause} ORDER BY j.sort_order DESC, j.id DESC LIMIT ? OFFSET ?",
+            params + [limit + 1, offset],
         )
         items = [dict(r) for r in rows[:limit]]
-        next_cursor = int(items[-1]["id"]) if len(rows) > limit and items else None
+        next_cursor = offset + limit if len(rows) > limit and items else None
         return {"items": items, "next_cursor": next_cursor, "total": total}
 
     async def journal_add(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -401,8 +407,8 @@ class Database:
         word = str(payload["word"]).strip().lower()
         cur = await conn.execute(
             """INSERT INTO journal (word, image_url, note, collection, color, rotation, pos_x, pos_y,
-                                    created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                    sort_order, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM journal), ?, ?)""",
             (
                 word,
                 str(payload.get("image_url", ""))[:300],
@@ -453,6 +459,36 @@ class Database:
         await conn.commit()
         rows = await conn.execute_fetchall(f"{self._JOURNAL_SELECT} WHERE j.id = ?", (item_id,))
         return dict(rows[0]) if rows else None
+
+    async def journal_swap(self, a_id: int, b_id: int) -> Optional[list[dict[str, Any]]]:
+        """交换两条手账的展示位置（sort_order），单条 UPDATE 原子完成。"""
+        conn = self._require()
+        if a_id == b_id:
+            item = await self.journal_get(a_id)
+            return [item] if item else None
+        rows = await conn.execute_fetchall(
+            "SELECT id, sort_order FROM journal WHERE id IN (?, ?)", (a_id, b_id)
+        )
+        orders = {int(r["id"]): int(r["sort_order"]) for r in rows}
+        if a_id not in orders or b_id not in orders:
+            return None
+        try:
+            await conn.execute(
+                """UPDATE journal
+                   SET sort_order = CASE id WHEN ? THEN ? WHEN ? THEN ? END,
+                       updated_at = ?
+                   WHERE id IN (?, ?)""",
+                (a_id, orders[b_id], b_id, orders[a_id], _now(), a_id, b_id),
+            )
+            await conn.commit()
+        except Exception:
+            await conn.rollback()
+            raise
+        swapped = await conn.execute_fetchall(
+            f"{self._JOURNAL_SELECT} WHERE j.id IN (?, ?) ORDER BY j.sort_order DESC, j.id DESC",
+            (a_id, b_id),
+        )
+        return [dict(r) for r in swapped]
 
     async def journal_delete(self, item_id: int) -> bool:
         conn = self._require()

@@ -71,6 +71,11 @@ async function resetJournal() {
     }
   }
 }
+async function fetchJournalItems() {
+  const resp = await fetch(`${BASE}/api/journal?limit=50`)
+  if (!resp.ok) throw new Error(`journal fetch failed: ${resp.status}`)
+  return (await resp.json()).items
+}
 await resetJournal()
 
 const browser = await chromium.launch({ executablePath: EDGE, headless: true })
@@ -188,6 +193,137 @@ async function shot(page, name, fullPage = false) {
     journalStickerImgs.length >= 5 && journalStickerImgs.every((im) => im.ok),
     JSON.stringify(journalStickerImgs),
   )
+
+  // 手账卡片拖动交换：拖第一张（plant）到第二张（glasses）上 → 交换、Toast、刷新后保持
+  const drawer = page.locator('section[aria-label="我的手账本"]')
+  const cardSel = '[data-journal-id]'
+  const readCardIds = () => drawer.locator(cardSel).evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-journal-id'))))
+  const journalBefore = await fetchJournalItems()
+  const idsBefore = await readCardIds()
+  check(
+    'desktop: journal initial order + drag hint',
+    journalBefore.map((it) => it.word).join(',') === 'plant,glasses,notebook,coffee,laptop' &&
+      JSON.stringify(idsBefore) === JSON.stringify(journalBefore.map((it) => it.id)) &&
+      panelText.includes('拖动卡片交换位置'),
+    `${journalBefore.map((it) => it.word).join(',')} / ${JSON.stringify(idsBefore)}`,
+  )
+  const card0 = drawer.locator(cardSel).nth(0)
+  const card1 = drawer.locator(cardSel).nth(1)
+  const box0 = await card0.boundingBox()
+  const box1 = await card1.boundingBox()
+  const startX = box0.x + box0.width / 2
+  const startY = box0.y + box0.height / 2
+  const targetX = box1.x + box1.width / 2
+  const targetY = box1.y + box1.height / 2
+  await page.mouse.move(startX, startY)
+  await page.mouse.down()
+  await page.mouse.move(startX + 12, startY + 4, { steps: 3 })
+  await page.mouse.move(targetX, targetY, { steps: 8 })
+  await page.waitForTimeout(260)
+  const dragGhost = await page.locator('[data-journal-drag-ghost]').count()
+  const placeholders = await drawer.locator('[data-journal-id].opacity-35').count()
+  const targetHighlighted = await card1.evaluate((el) => {
+    const inner = el.querySelector('[role="button"]')
+    return Boolean(inner && /rgba\(224,122,95/.test(inner.className))
+  })
+  await shot(page, 'desktop-13-journal-drag.png')
+  check(
+    'desktop: drag shows ghost, placeholder and target highlight',
+    dragGhost === 1 && placeholders === 1 && targetHighlighted,
+    JSON.stringify({ dragGhost, placeholders, targetHighlighted }),
+  )
+  await page.mouse.up()
+  await page.getByText('已与「glasses」交换位置').waitFor({ timeout: 4000 })
+  await page.waitForTimeout(550)
+  const dialogAfterDrag = await page.locator('[role="dialog"]').count()
+  const afterSwap = await fetchJournalItems()
+  check(
+    'desktop: drag swaps cards and persists via API',
+    dialogAfterDrag === 0 &&
+      afterSwap.map((it) => it.word).join(',') === 'glasses,plant,notebook,coffee,laptop' &&
+      afterSwap[0].sort_order === journalBefore[0].sort_order &&
+      afterSwap[1].sort_order === journalBefore[1].sort_order,
+    `${afterSwap.map((it) => it.word).join(',')} / dialog=${dialogAfterDrag}`,
+  )
+
+  // 刷新后顺序保持
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.getByText('单词手账').first().waitFor({ timeout: 10000 })
+  await page.getByRole('button', { name: '展开手账本' }).click()
+  await drawer.locator(cardSel).first().waitFor({ timeout: 6000 })
+  await page.waitForTimeout(1000)
+  const idsAfterReload = await readCardIds()
+  await shot(page, 'desktop-14-journal-swapped.png')
+  check(
+    'desktop: swapped order persists after reload',
+    JSON.stringify(idsAfterReload) === JSON.stringify(afterSwap.map((it) => it.id)),
+    JSON.stringify(idsAfterReload),
+  )
+
+  // 键盘：聚焦握把 → 方向键与后一张已加载卡片交换（ArrowRight 把第一张 glasses 与 plant 换回原位）
+  await drawer.getByRole('button', { name: '拖动 glasses 交换位置' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await page.getByText('已与「plant」交换位置').waitFor({ timeout: 4000 })
+  await page.waitForTimeout(500)
+  const keyboardRestored = await fetchJournalItems()
+  const focusLabel = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') || '')
+  check(
+    'desktop: keyboard arrow swaps loaded cards and keeps grip focus',
+    keyboardRestored.map((it) => it.word).join(',') === 'plant,glasses,notebook,coffee,laptop' &&
+      focusLabel === '拖动 glasses 交换位置',
+    `${keyboardRestored.map((it) => it.word).join(',')} / focus=${focusLabel}`,
+  )
+
+  // 交换失败：接口 500 → 乐观顺序回滚并提示「交换失败，请重试」
+  const failSwapRoute = async (route) => {
+    await route.fulfill({
+      status: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'swap_failed', message: '模拟交换失败' } }),
+    })
+  }
+  await page.route('**/api/journal/swap', failSwapRoute)
+  await page.waitForTimeout(250)
+  const idsBeforeFail = await readCardIds()
+  await drawer.getByRole('button', { name: '拖动 plant 交换位置' }).focus()
+  await page.keyboard.press('ArrowRight')
+  await page.getByText('交换失败，请重试').waitFor({ timeout: 4000 })
+  await page.waitForTimeout(650)
+  const idsAfterFail = await readCardIds()
+  const serverAfterFail = await fetchJournalItems()
+  await page.unroute('**/api/journal/swap', failSwapRoute)
+  check(
+    'desktop: failed swap rolls back optimistic order',
+    JSON.stringify(idsAfterFail) === JSON.stringify(idsBeforeFail) &&
+      serverAfterFail.map((it) => it.word).join(',') === 'plant,glasses,notebook,coffee,laptop',
+    JSON.stringify(idsAfterFail),
+  )
+  const closeToast = page.getByRole('button', { name: '关闭提示' })
+  if (await closeToast.count()) await closeToast.first().click()
+  await page.waitForTimeout(350)
+
+  // 删除按钮按下不启动拖动；普通点击仍打开词卡
+  await page.waitForTimeout(450)
+  const delBox = await drawer.getByRole('button', { name: '从手账本移除 glasses' }).boundingBox()
+  await page.mouse.move(delBox.x + delBox.width / 2, delBox.y + delBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(delBox.x + 60, delBox.y + 50, { steps: 4 })
+  await page.waitForTimeout(150)
+  const dragFromDelete = await page.locator('[data-journal-drag-ghost]').count()
+  await page.mouse.up()
+  await page.waitForTimeout(450)
+  const afterDeletePress = await fetchJournalItems()
+  check(
+    'desktop: delete button does not start drag',
+    dragFromDelete === 0 && afterDeletePress.length === 5 && (await page.locator('[role="dialog"]').count()) === 0,
+    `ghost=${dragFromDelete} count=${afterDeletePress.length}`,
+  )
+  await drawer.locator(cardSel).nth(2).locator('[role="button"]').click()
+  await page.locator('[role="dialog"]').waitFor({ timeout: 4000 })
+  const dialogLabel = await page.locator('[role="dialog"]').getAttribute('aria-label')
+  check('desktop: click still opens word card after swaps', dialogLabel === 'notebook 词卡', String(dialogLabel))
+  await page.getByRole('button', { name: '关闭词卡' }).click()
+  await page.waitForTimeout(500)
 
   // 统计
   await page.locator('section[aria-label="我的手账本"]').getByRole('button', { name: '统计' }).click()
@@ -414,6 +550,70 @@ async function shot(page, name, fullPage = false) {
     .evaluate((el) => el.complete && el.naturalWidth > 0)
     .catch(() => false)
   check('mobile: journal shows sticker image', Boolean(mMobileSticker))
+
+  // 触屏：拖第一张卡片左上角握把 → 松手到第二张卡片上交换（不触发滚动/词卡）
+  const mDrawer = page.locator('section[aria-label="我的手账本"]')
+  const mCards = mDrawer.locator('[data-journal-id]')
+  const mBefore = await fetchJournalItems()
+  const mIdsBefore = await mCards.evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-journal-id'))))
+  await mCards.nth(0).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await page.waitForTimeout(350)
+  const mHandleBox = await mCards.nth(0).getByRole('button', { name: /^拖动 / }).boundingBox()
+  const mTargetBox = await mCards.nth(1).boundingBox()
+  const hx = mHandleBox.x + mHandleBox.width / 2
+  const hy = mHandleBox.y + mHandleBox.height / 2
+  const tx = mTargetBox.x + mTargetBox.width / 2
+  const ty = mTargetBox.y + mTargetBox.height / 2
+  const cdp = await ctx.newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: hx, y: hy, id: 1 }] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: hx + 10, y: hy + 6, id: 1 }] })
+  for (let step = 1; step <= 6; step++) {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: hx + ((tx - hx) * step) / 6, y: hy + ((ty - hy) * step) / 6, id: 1 }],
+    })
+    await page.waitForTimeout(30)
+  }
+  await page.waitForTimeout(280)
+  const mMidGhost = await page.locator('[data-journal-drag-ghost]').count()
+  const mPlaceholder = await mDrawer.locator('[data-journal-id].opacity-35').count()
+  await shot(page, 'mobile-08-journal-drag.png')
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.getByText('已与「plant」交换位置').waitFor({ timeout: 4000 })
+  await page.waitForTimeout(550)
+  const mAfter = await fetchJournalItems()
+  check(
+    'mobile: touch handle drag swaps cards and persists without opening word card',
+    mMidGhost === 1 &&
+      mPlaceholder === 1 &&
+      (await page.locator('[role="dialog"]').count()) === 0 &&
+      mAfter.map((it) => it.word).join(',') === 'plant,bus,glasses,notebook,coffee,laptop' &&
+      JSON.stringify(mIdsBefore) === JSON.stringify(mBefore.map((it) => it.id)),
+    `${mMidGhost}/${mPlaceholder} ${mAfter.map((it) => it.word).join(',')}`,
+  )
+
+  // 刷新后顺序保持
+  await page.reload({ waitUntil: 'networkidle' })
+  await page.getByText('单词手账').first().waitFor({ timeout: 10000 })
+  // 重新识别一次示例场景（命中缓存），让移动端页面进入常规滚动布局后再打开手账本
+  await page.getByRole('button', { name: /书桌一角/ }).first().click()
+  await page.getByText('识别到 8 个单词').waitFor({ timeout: 15000 })
+  await page.waitForTimeout(1900)
+  await page.getByRole('navigation').getByRole('button', { name: /手账/ }).click()
+  await page.locator('section[aria-label="我的手账本"] [data-journal-id]').first().waitFor({ timeout: 6000 })
+  await page.waitForTimeout(700)
+  const mCloseToast = page.getByRole('button', { name: '关闭提示' })
+  if (await mCloseToast.count()) await mCloseToast.first().click()
+  await page.waitForTimeout(500)
+  const mIdsAfterReload = await page
+    .locator('section[aria-label="我的手账本"] [data-journal-id]')
+    .evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-journal-id'))))
+  await shot(page, 'mobile-09-journal-swapped.png')
+  check(
+    'mobile: swapped order persists after reload',
+    JSON.stringify(mIdsAfterReload) === JSON.stringify(mAfter.map((it) => it.id)),
+    JSON.stringify(mIdsAfterReload),
+  )
 
   await page.locator('section[aria-label="我的手账本"]').getByRole('button', { name: '统计' }).click()
   await page.getByText('累计扫描').waitFor({ timeout: 5000 })

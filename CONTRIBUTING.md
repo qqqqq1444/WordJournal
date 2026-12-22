@@ -44,8 +44,8 @@ backend/.venv/bin/python -m pip install -r backend/requirements.txt
 提交 PR 前请至少运行：
 
 ```powershell
-test.bat          # 后端 pytest 15 项 + 前端 oxlint + tsc/vite build
-e2e.bat           # 可选但推荐：Playwright E2E（27 项断言 + 19 张桌面/移动截图），需要本机 Edge
+test.bat          # 后端 pytest 17 项 + 前端 oxlint + tsc/vite build
+e2e.bat           # 可选但推荐：Playwright E2E（37 项断言 + 23 张桌面/移动截图），需要本机 Edge
 ```
 
 非 Windows 环境等价命令：
@@ -66,6 +66,7 @@ e2e.bat           # 可选但推荐：Playwright E2E（27 项断言 + 19 张桌�
 - 分类结果只展示置信度严格大于 `WJ_CLASSIFY_THRESHOLD`（默认 `0.1`）的候选，最多 5 个；Top-1 小于等于阈值必须返回 `uncertain: true`，由前端展示「无法确定」，不要为了“看起来准确”而降低默认阈值或硬猜。
 - 零样本分类不返回伪造的检测框（`bbox` 固定为整图 `[0,0,1,1]`）；分类结果通过 U²-Netp 生成主体贴纸（失败或无主体时回退整图圆角贴纸），并将贴纸 URL 同步写入 `sticker_url`、`words[0].crop_url` 与每个候选的 `crop_url`；手账 `image_url` 只允许空或本站 `/media/` 下的相对路径。
 - 改动缓存逻辑时保证 `label` / `predictions` / `uncertain` / `sticker_url` 命中缓存后能正确恢复；缓存恢复时按当前阈值重新过滤候选并重算 `uncertain`，旧的 `local-classify` 非示例缓存不迁移。
+- 手账展示顺序由 `journal.sort_order` 决定（`ORDER BY sort_order DESC, id DESC`）：新收藏取 `MAX(sort_order)+1`，`PATCH /api/journal/{id}` 不开放 `sort_order`，只通过 `POST /api/journal/swap` 原子交换；手账分页使用偏移量游标（`cursor` 为 offset，`next_cursor = offset + limit`），改动排序或分页逻辑时同步更新分页、交换与旧库迁移测试。
 - 更新 API 字段时同步修改 `schemas.py`、`frontend/src/lib/types.ts`、`README.md` 与测试。
 
 ### 前端
@@ -76,6 +77,7 @@ e2e.bat           # 可选但推荐：Playwright E2E（27 项断言 + 19 张桌�
 - 上传前保持 Canvas 压缩（长边 ≤1280，WebP/JPEG 0.85）与 `AbortController` 取消/抢占逻辑。
 - 新增界面文案保持中文，英文类名仅在没有中文释义时回退展示。
 - 分类判定的依据是 `sticker_url` 或非空 `predictions`（且 `!demo && !fallback`），不能只看 `predictions.length > 0`——低置信度不确定态的候选会被阈值过滤为空，但仍会生成贴纸。
+- 手账卡片拖动使用原生 Pointer Events（不引入拖拽依赖）：桌面端整卡按住移动超过 6px 开始拖动，触屏端只从左上角握把开始；只交换当前已加载的卡片，乐观更新失败必须回滚并提示；拖动结束不误开词卡；动效只使用 `transform` / `opacity` 并尊重 `prefers-reduced-motion`。
 
 ### 模型与素材
 

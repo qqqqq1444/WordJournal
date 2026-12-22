@@ -73,6 +73,7 @@ export interface JournalItem {
   rotation: number
   pos_x: number
   pos_y: number
+  sort_order: number
   created_at: string
   updated_at: string
 }

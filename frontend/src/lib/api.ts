@@ -86,6 +86,13 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  swapJournal: (aId: number, bId: number) =>
+    request<{ items: JournalItem[] }>('/api/journal/swap', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ a_id: aId, b_id: bId }),
+    }),
+
   deleteJournal: (id: number) => request<{ ok: boolean; id: number }>(`/api/journal/${id}`, { method: 'DELETE' }),
 
   stats: () => request<Stats>('/api/stats'),

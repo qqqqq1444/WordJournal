@@ -127,8 +127,18 @@ class JournalItemOut(BaseModel):
     rotation: float = 0.0
     pos_x: float = 0.0
     pos_y: float = 0.0
+    sort_order: int = 0
     created_at: str
     updated_at: str
+
+
+class JournalSwapIn(BaseModel):
+    a_id: int = Field(ge=1)
+    b_id: int = Field(ge=1)
+
+
+class JournalSwapOut(BaseModel):
+    items: list[JournalItemOut]
 
 
 class JournalPageOut(BaseModel):

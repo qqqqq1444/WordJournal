@@ -11,6 +11,8 @@ from ..schemas import (
     JournalIn,
     JournalItemOut,
     JournalPageOut,
+    JournalSwapIn,
+    JournalSwapOut,
     JournalUpdate,
     JournalWordsOut,
 )
@@ -20,7 +22,7 @@ router = APIRouter(prefix="/api/journal", tags=["journal"])
 
 @router.get("", response_model=JournalPageOut)
 async def list_journal(
-    cursor: Optional[int] = Query(default=None, ge=1),
+    cursor: Optional[int] = Query(default=None, ge=0),
     limit: int = Query(default=12, ge=1, le=50),
     q: str = Query(default="", max_length=64),
     collection: str = Query(default="", max_length=32),
@@ -40,6 +42,14 @@ async def add_journal(payload: JournalIn):
         raise HTTPException(status_code=400, detail={"code": "unknown_word", "message": "词库里没有这个单词"})
     item = await db.journal_add(payload.model_dump())
     return JournalItemOut(**item)
+
+
+@router.post("/swap", response_model=JournalSwapOut)
+async def swap_journal(payload: JournalSwapIn):
+    items = await db.journal_swap(payload.a_id, payload.b_id)
+    if items is None:
+        raise HTTPException(status_code=404, detail={"code": "journal_not_found", "message": "手账条目不存在"})
+    return JournalSwapOut(items=[JournalItemOut(**item) for item in items])
 
 
 @router.patch("/{item_id}", response_model=JournalItemOut)

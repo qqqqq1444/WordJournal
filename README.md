@@ -7,11 +7,12 @@
 
 > 拍一张生活里的照片，看看画面里是什么，把单词收进一本温暖的手账本。
 
-**WordJournal（单词手账）** 是一个本地优先的轻量 Web 应用：上传一张照片，由**本地 CLIP ViT-B/32 零样本模型**在 **400 个日常常用词**中匹配最可能的单词——只显示置信度 **> 10%** 的最多 5 个候选，Top-1 不超过 10% 时明确显示「无法确定」，不硬猜；同时用 **U²-Netp** 把画面主体抠成透明底白边贴纸。点击候选词可以翻开词卡、听浏览器发音，并把**贴纸图和单词一起**收藏进手账本。三张内置示例场景图仍会返回 8 个演示单词贴纸，方便零配置体验完整交互。
+**WordJournal（单词手账）** 是一个本地优先的轻量 Web 应用：上传一张照片，由**本地 CLIP ViT-B/32 零样本模型**在 **400 个日常常用词**中匹配最可能的单词——只显示置信度 **> 10%** 的最多 5 个候选，Top-1 不超过 10% 时明确显示「无法确定」，不硬猜；同时用 **U²-Netp** 把画面主体抠成透明底白边贴纸。点击候选词可以翻开词卡、听浏览器发音，并把**贴纸图和单词一起**收藏进手账本；手账卡片还能拖动互换位置，顺序立即保存在本机，刷新或重开都不变。三张内置示例场景图仍会返回 8 个演示单词贴纸，方便零配置体验完整交互。
 
 - 无需 GPU、无需 PyTorch、无需任何识别 API Key；
 - 模型随仓库提供：CLIP 视觉权重约 63.6MB（MIT）+ 预计算文本向量约 0.8MB + U²-Netp 约 4.57MB（Apache-2.0），全部在本地 CPU 推理；图片、手账与缓存留在本机 `backend/data/`；
-- 手账风界面：奶油纸白、暖橘与鼠尾草绿，白边贴纸、柔和投影、错峰弹入，只动画 `transform` / `opacity`。
+- 手账风界面：奶油纸白、暖橘与鼠尾草绿，白边贴纸、柔和投影、错峰弹入，只动画 `transform` / `opacity`；
+- 手账排序：桌面按住卡片拖动 / 触屏拖握把 / 键盘方向键交换卡片位置，`POST /api/journal/swap` 原子互换 `journal.sort_order`，乐观更新失败自动回滚。
 
 ![真实照片分类：主体贴纸、候选词与置信度](docs/screenshots/desktop-11-classify.png)
 
@@ -48,7 +49,8 @@
 | **示例场景** | 仅 3 张内置图（书桌一角 / 午后咖啡馆 / 公园散步）命中 Mock，返回 8 个演示单词贴纸与 bbox，并标注「示例场景 / 演示数据」；其他任何图片都不会走 Mock 固定词 |
 | **贴纸组件** | 白色厚边、多层柔和阴影、±3° 随机微旋转、胶带与邮票角标；悬停上浮回正、点击回弹；60–90ms 错峰弹入（示例场景） |
 | **词卡** | 大号衬线单词 + 手绘波浪下划线、音标胶囊、词性、中文释义、例句、**浏览器本地发音 + 声波动效**、四套贴纸配色、贴纸图预览、收藏按钮 |
-| **手账本抽屉** | 桌面底部常驻栏 + 向上滑出抽屉；有图贴纸卡片、搜索、合集筛选、每页 12 条游标分页、加载更多、删除与**撤销**；移动端底部导航 + 上滑面板 |
+| **手账本抽屉** | 桌面底部常驻栏 + 向上滑出抽屉；有图贴纸卡片、搜索、合集筛选、每页 12 条偏移游标分页、加载更多、删除与**撤销**；移动端底部导航 + 上滑面板 |
+| **拖动排序** | 卡片可拖动互换位置并立即持久化：桌面按住整卡移动 >6px，触屏拖左上角握把（不与面板滚动冲突），键盘聚焦握把后方向键与前 / 后一张已加载卡片交换；原位置半透明占位、浮动卡片跟随、目标暖橘描边、松手弹簧交换、Toast「已与「xxx」交换位置」；搜索 / 合集筛选下可交换可见卡片；撤销删除恢复到最前；失败自动回滚 |
 | **状态兜底** | 空状态、压缩 / 识别态、扫描线 + 骨架屏、失败态、「无法确定」态，全部有手绘 SVG / CSS 插画兜底 |
 | **图片压缩** | 上传前 Canvas 压到长边 ≤1280px、WebP（不支持则 JPEG）0.85；显示压缩前后体积与耗时 |
 | **识别缓存** | `SHA-256` 精确命中（不解码直接返回）+ 自实现 64 位 `dHash` 感知去重（最近 200 条，汉明距离 ≤2）；缓存命中时恢复 `label` / `predictions` / `uncertain` / `sticker_url`，并按当前阈值重新过滤候选、重算不确定态 |
@@ -78,7 +80,7 @@
 | 后端 | Python 3.14 · FastAPI 0.168 · Uvicorn · SQLite（WAL + FTS5）· aiosqlite · Pillow · numpy · httpx · onnxruntime 1.32（CPU） |
 | 本地模型 | CLIP ViT-B/32 视觉编码器（`Xenova/clip-vit-base-patch32` 的 `onnx/vision_model_q4.onnx`，MIT）+ 离线生成的 400×512 文本向量；U²-Netp 显著性分割（`nfa04/u2netp-onnx`，Apache-2.0） |
 | 发音 | 浏览器 Web Speech API（零延迟、零费用；记录已播放词） |
-| 测试 | pytest 15 项 API 测试 · oxlint + `tsc -b` + Vite 构建 · Playwright-core（本机 Edge，不下载浏览器）27 项 E2E 断言 + 19 张截图 |
+| 测试 | pytest 17 项 API 测试 · oxlint + `tsc -b` + Vite 构建 · Playwright-core（本机 Edge，不下载浏览器）37 项 E2E 断言 + 23 张截图 |
 
 > 未引入 Konva / Recharts：贴纸用 DOM + Framer Motion 已足够顺滑，7 天柱状图用 CSS 柱条实现，首屏更轻。
 
@@ -165,7 +167,7 @@ cd frontend; npm run dev
 | `backend/models/u2netp.onnx` | 4,574,861 B（约 4.57MB） | U²-Netp 显著性分割 ONNX；输入 `input.1` `[1,3,320,320]` float32，输出 7 个侧输出，取融合输出 `d0` 作为主体蒙版 |
 | `backend/seed/common_words.json` | 212 个扩展词 | 与 `words.json`（144）和 `coco_words.json`（44）合并为 **400 个唯一常用词**，全部含音标 / 中文释义 / 词性 / 例句 / 分类 |
 
-含模型、种子、词表、测试图与 19 张截图的工作树约 **77 MB**（不含 `.git`、`node_modules`、`.venv`、`data`、`dist`）。
+含模型、种子、词表、测试图与 23 张截图的工作树约 **79 MB**（不含 `.git`、`node_modules`、`.venv`、`data`、`dist`）。
 
 SHA-256：
 
@@ -247,8 +249,12 @@ Copy-Item .env.example .env
    - **示例场景**：8 张贴纸按 70ms 错峰弹入，**悬停贴纸**可在左侧原图上用暖橘框定位；同一张图再次上传命中缓存。
 4. **词卡**：点击贴纸或分类候选翻开词卡 → 听发音（声波随朗读跳动）→ 切换贴纸配色 → 收藏到手账本。分类词条直接取 400 常用词库的音标、词性、中文释义与例句；有贴纸图时词卡顶部显示带图贴纸。
 5. **快捷收藏**：**长按（触屏）或右键（桌面）**贴纸打开自定义菜单：查看词卡 / 收藏 / 换配色 / 打开手账。在贴纸、分类候选与右键菜单中收藏时，会把该词对应的贴纸图（分类词为 `sticker_url` / `crop_url`，示例场景为裁剪图）作为 `image_url` 一并写入。
-6. **手账本**：桌面点击底部「展开手账本」或切换到 `统计`；移动端用底部导航「手账 / 统计」。有图记录在卡片上显示带图贴纸，旧的无图记录保留 `WordIcon` 图标。支持搜索单词、笔记、合集，按合集筛选，分页加载更多，删除后可撤销。
-7. **移动端**：扫描完成后自动滚动到画布；右下角悬浮按钮可随时上传新照片。
+6. **手账本**：桌面点击底部「展开手账本」或切换到 `统计`；移动端用底部导航「手账 / 统计」。有图记录在卡片上显示带图贴纸，旧的无图记录保留 `WordIcon` 图标。支持搜索单词、笔记、合集，按合集筛选，偏移游标分页加载更多，删除后可撤销。
+7. **拖动交换位置**：工具栏提示「拖动卡片交换位置」。
+   - **桌面端**：按住卡片移动到另一张已加载卡片上（位移超过 6px 才进入拖动），原位置变为半透明占位，浮动卡片跟随指针，目标卡片暖橘描边；松手即互换位置，Toast 提示「已与「xxx」交换位置」，Esc 或窗口失焦可取消，按 `prefers-reduced-motion` 关闭弹簧动效。
+   - **触屏端**：从卡片左上角握把开始拖动，面板仍可正常上下滚动；握把聚焦后可用 `←` / `↑` 与 `→` / `↓` 和前一张 / 后一张已加载卡片交换，并保持握把焦点。
+   - **边界**：只交换当前页面已加载的卡片（搜索或合集筛选下可交换当前可见卡片）；普通点击卡片仍打开词卡，拖动结束不会误开词卡，删除按钮不触发拖动；交换请求失败时卡片顺序自动回滚并提示「交换失败，请重试」；刷新或重开手账后顺序保持，撤销删除的条目回到最前。
+8. **移动端**：扫描完成后自动滚动到画布；右下角悬浮按钮可随时上传新照片。
 
 > 首次收藏默认进入「默认」合集；后端接口已支持笔记 / 合集 / 图片 / 位置更新，界面编辑入口留待后续版本。
 
@@ -269,7 +275,7 @@ Copy-Item .env.example .env
 - **词库补全**：400 个分类词已在种子词库中，分类结果直接取词库元数据，不再按需 upsert 冷门标签；仅远程非分类识别的新词仍会按需 upsert，保证词卡与手账能显示中文释义。
 - **缓存**：结果连同 `label` / `predictions` / `uncertain` / `crop_url` 一起落库；同图（SHA-256）或近似图（dHash）再次上传直接返回缓存，并按**当前**阈值重新过滤候选与 `uncertain`，旧贴纸文件仍在时自动恢复 `sticker_url`。
 - **降级**：CLIP 模型缺失 / 推理异常 → `words: []`、`predictions: []`、`sticker_url: ""`、`uncertain: false`、`fallback: true`，不写识别缓存，界面显示失败态；U²-Netp 失败只记录 `sticker_error`，分类结果仍返回（`sticker_url` 为空）。
-- **旧库迁移**：启动时为 `journal` 表自动补 `image_url` 列（默认空字符串）；删除旧版 `local-classify` 非示例场景识别缓存；清理不再使用的 ImageNet 冷门词条（仍被手账引用的保留）。
+- **旧库迁移**：启动时为 `journal` 表自动补 `image_url` 列（默认空字符串）与 `sort_order` 列（按 `id` 回填，保持原 `id DESC` 顺序）并建立 `idx_journal_sort(sort_order DESC, id DESC)` 索引；删除旧版 `local-classify` 非示例场景识别缓存；清理不再使用的 ImageNet 冷门词条（仍被手账引用的保留）。
 
 ---
 
@@ -282,14 +288,14 @@ WordJournal/
 │  ├─ app/
 │  │  ├─ main.py              FastAPI 入口、GZip、缓存头、统一错误、静态托管（含 /media/stickers）
 │  │  ├─ config.py            路径、上传限制、Provider 与模型配置（支持 backend/.env）
-│  │  ├─ db.py                SQLite 建表、词库、识别缓存、手账（含 image_url）、聚合统计、旧库迁移
+│  │  ├─ db.py                SQLite 建表、词库、识别缓存、手账（含 image_url / sort_order、偏移分页、原子交换）、聚合统计、旧库迁移
 │  │  ├─ schemas.py           Pydantic 出入参（含 URL 校验）
 │  │  ├─ providers/           base.py · clip_classify.py · mock.py · openai_vision.py
 │  │  ├─ services/            hashing.py(SHA-256+dHash) · images.py(压缩/裁剪/缩略图) · stickers.py(U²-Netp 贴纸) · recognition.py(编排)
 │  │  └─ routers/             recognize.py · journal.py · stats.py
 │  ├─ models/                 clip_vision_q4.onnx（约 63.6MB）· clip_text_embeddings.npy · clip_vocab.json · u2netp.onnx（约 4.57MB）
 │  ├─ seed/                   words.json（144 词）· coco_words.json（44 词）· common_words.json（212 词）· demo_scenes.json · demo/*.jpg
-│  ├─ tests/                  conftest.py · test_api.py（pytest 15 项）· fixtures/bus.jpg（Pexels 授权）
+│  ├─ tests/                  conftest.py · test_api.py（pytest 17 项）· fixtures/bus.jpg（Pexels 授权）
 │  ├─ requirements.txt / .env.example / pytest.ini
 │  └─ data/                   运行时生成：wordjournal.db · images/（原图）· thumbs/（缩略图）· stickers/（透明贴纸，已忽略）
 ├─ frontend/
@@ -300,11 +306,11 @@ WordJournal/
 │  │  ├─ lib/                 api · types · image(Canvas 压缩) · tts · hooks · icons · stickerTheme · utils
 │  │  ├─ store/useAppStore.ts Zustand 状态
 │  │  └─ index.css            Tailwind 4 主题令牌 + 纸张纹理 + 关键帧
-│  ├─ scripts/e2e.mjs         Playwright E2E（27 项断言 + 截图）
+│  ├─ scripts/e2e.mjs         Playwright E2E（37 项断言 + 截图）
 │  └─ README.md
 ├─ tools/                     build_clip_embeddings.py（离线生成文本向量）· gen_demo.py · gen_icon.py · run_e2e.py
 ├─ assets/                    icon.ico · icon.png
-├─ docs/screenshots/          桌面 12 张 + 移动 7 张实测截图（由 e2e 生成）
+├─ docs/screenshots/          桌面 14 张 + 移动 9 张实测截图（由 e2e 生成）
 ├─ licenses/                  Apache-2.0.txt（U²-Netp）· CLIP-MIT.txt（CLIP）
 ├─ .github/                   workflows/ci.yml · ISSUE_TEMPLATE/ · PULL_REQUEST_TEMPLATE.md
 ├─ CHANGELOG.md · CONTRIBUTING.md · SECURITY.md · THIRD_PARTY_NOTICES.md · LICENSE
@@ -338,7 +344,7 @@ WordJournal/
 | --- | --- | --- |
 | `words` + `words_fts` | 400 个常用种子词（新库；旧库另保留被手账引用的旧词）；FTS5 前缀搜索；启动加载内存字典 | `word UNIQUE`、FTS5 |
 | `recognitions` | 每张已识别图片：哈希、dHash、图片 / 缩略图路径、结果 JSON（含候选与贴纸地址）、命中次数 | `image_hash UNIQUE`、`idx_recognitions_dhash`、`id DESC` |
-| `journal` | 手账贴纸：单词、`image_url` 贴纸图、笔记、合集、配色、旋转、位置、时间 | `id DESC`、`word`、`collection` |
+| `journal` | 手账贴纸：单词、`image_url` 贴纸图、笔记、合集、配色、旋转、位置、`sort_order` 展示顺序、时间 | `idx_journal_sort(sort_order DESC, id DESC)`、`word`、`collection` |
 | `events` | 扫描 / 缓存命中 / 收藏 / 删除 / Provider 错误 / 贴纸错误 | `(kind, created_at)` |
 
 统计（`GET /api/stats`）全部由后端聚合查询完成：扫描数、命中数、命中率、收藏数、去重单词、今日收藏、最近 7 天按天分组、常收藏词 Top5、合集计数；不在前端全量遍历。
@@ -351,9 +357,10 @@ WordJournal/
 | GET | `/api/demos` · `/api/demo/{name}` | 示例场景列表与图片 |
 | POST | `/api/recognize` | 上传图片（multipart `file`）→ 缓存 / CLIP 分类 / 贴纸 / 示例 / 降级；返回 `sticker_url`、`predictions[].crop_url` 等 |
 | GET | `/api/words/search?q=` · `/api/words/{word}` | 词库查询（FTS5） |
-| GET | `/api/journal?cursor=&limit=&q=&collection=` | 手账游标分页与筛选，条目含 `image_url` |
+| GET | `/api/journal?cursor=&limit=&q=&collection=` | 手账偏移游标分页与筛选（`cursor` 为偏移量，`next_cursor = offset + limit`），按 `sort_order DESC, id DESC` 排序，条目含 `image_url` 与 `sort_order` |
 | GET | `/api/journal/words` | 已收藏词集合（标记「已收藏」） |
-| POST / PATCH / DELETE | `/api/journal` · `/api/journal/{id}` | 手账增改删（删除后前端可撤销）；`image_url` 仅接受空或本站 `/media/` 下相对路径，外链 / 脚本 / 目录穿越返回 422 |
+| POST | `/api/journal/swap` | 交换两张手账卡片位置：body `{"a_id", "b_id"}`，单条 `UPDATE` 原子互换 `sort_order` 并更新 `updated_at`；任一不存在返回 404 `journal_not_found`，同一 id 幂等返回单条；响应 `{items: [...]}` |
+| POST / PATCH / DELETE | `/api/journal` · `/api/journal/{id}` | 手账增改删（新增取 `MAX(sort_order)+1`，删除后前端可撤销并恢复到最前；`PATCH` 不开放 `sort_order`）；`image_url` 仅接受空或本站 `/media/` 下相对路径，外链 / 脚本 / 目录穿越返回 422 |
 | GET | `/api/stats` | 聚合统计 |
 | GET | `/media/images/*` · `/media/thumbs/*` · `/media/stickers/*` | 哈希命名图片与贴纸，`Cache-Control: immutable` |
 
@@ -365,8 +372,8 @@ WordJournal/
 
 | 命令 | 内容 |
 | --- | --- |
-| `test.bat` | 后端 pytest（15 项）+ 前端 oxlint + `tsc -b` + `vite build` |
-| `e2e.bat` | 启动独立测试服务（8011 + 临时数据目录）→ Playwright E2E 27 项断言 → 生成 19 张截图 → 自动清理 |
+| `test.bat` | 后端 pytest（17 项）+ 前端 oxlint + `tsc -b` + `vite build` |
+| `e2e.bat` | 启动独立测试服务（8011 + 临时数据目录）→ Playwright E2E 37 项断言 → 生成 23 张截图 → 自动清理 |
 | `tools\build_clip_embeddings.py` | （维护者）离线重新生成 400 词文本向量与 `clip_vocab.json`，需要未入库的文本模型与分词器 |
 | `tools\gen_demo.py` | 重新生成 3 张示例场景图（`backend\seed\demo\*.jpg`） |
 | `tools\gen_icon.py` | 重新生成应用图标 |
@@ -391,19 +398,24 @@ WordJournal/
 ### 本机自动化结果
 
 ```text
-backend pytest：15 passed（健康检查 / 400 词种子完整性 / 示例场景 Mock 与精确缓存 /
+backend pytest：17 passed（健康检查 / 400 词种子完整性 / 示例场景 Mock 与精确缓存 /
                 dHash 近似去重 / 非法图片与未知词 / 手账分页搜索改删 / 带图收藏与 URL 校验 /
-                统计聚合 / CLIP 分类候选与贴纸 / 不确定态仍可收藏 / 分类收藏写入贴纸 /
+                统计聚合 / 手账交换与偏移游标分页 / 旧库补列回填 sort_order /
+                CLIP 分类候选与贴纸 / 不确定态仍可收藏 / 分类收藏写入贴纸 /
                 阈值过滤与缓存重算 / Provider 失败返回空结果 / 纯色图回退整图贴纸 / 媒体缓存头）
 frontend：oxlint 0 warning；tsc -b + vite build 通过
-E2E（Edge headless）：27/27 通过，0 条 console/page error
-  desktop（19 项）：8 张贴纸渲染 / 悬停原图定位 / 词卡 / 词卡收藏 / 右键菜单 / 收藏 5 张 /
-                    已收藏菜单态 / 手账共 5 条且贴纸图加载 / 统计渲染 / 失败态插画 /
+E2E（Edge headless）：37/37 通过，0 条 console/page error
+  desktop（27 项）：8 张贴纸渲染 / 悬停原图定位 / 词卡 / 词卡收藏 / 右键菜单 / 收藏 5 张 /
+                    已收藏菜单态 / 手账共 5 条且贴纸图加载 / 手账初始顺序与拖动提示 /
+                    拖动中 ghost + 半透明占位 + 目标暖橘高亮 / 松手交换并经 API 落库 /
+                    刷新后顺序保持 / 键盘方向键交换并保持握把焦点 / 交换失败乐观回滚 /
+                    删除按钮不触发拖动 / 交换后点击仍打开词卡 / 统计渲染 / 失败态插画 /
                     分类候选 + 主体贴纸渲染 / 带贴纸的分类词卡 / 分类词带图收藏 /
                     收藏数变为 6 / 低置信度「无法确定」且无候选无预览 /
                     手账共 6 条含 bus 贴纸卡片与图片加载 / 无 console/page error
-  mobile（8 项）：识别后画布可见 / 长按菜单 / 底部词卡 / 长按收藏 / 手账 6 条 /
-                  手账贴纸图加载 / 统计渲染 / 无 console/page error
+  mobile（10 项）：识别后画布可见 / 长按菜单 / 底部词卡 / 分类候选与主体贴纸渲染 /
+                   手账 6 条 / 手账贴纸图加载 / 真实触屏拖握把交换且不误开词卡 /
+                   刷新后顺序保持 / 统计渲染 / 无 console/page error
 ```
 
 ---
@@ -412,19 +424,19 @@ E2E（Edge headless）：27/27 通过，0 条 console/page error
 
 | 项目 | 实测结果（本机 CPU） |
 | --- | --- |
-| 生产构建 | JS **535.36 KB**（gzip **170.96 KB**）· CSS **56.57 KB**（gzip **10.56 KB**） |
+| 生产构建 | JS **542.02 KB**（gzip **173.22 KB**）· CSS **59.33 KB**（gzip **10.97 KB**） |
 | 本地首屏（Edge headless，localhost） | 首次 DOMContentLoaded **286 ms**，load **287 ms**，资源传输约 **344 KB**；热缓存复测 **135–145 ms** / 约 **180 KB** |
 | 客户端压缩 | 3000×2250（336 KB JPEG）→ 1280×960 WebP，**缩小 93%**；示例场景从选图到贴纸完成约 **1.2 s** |
 | 本地 CLIP + 贴纸（CPU） | 预热后单张端到端 **约 0.6–1.1 s**（含上传 / 解码 / 重编码 / CLIP 推理 / U²-Netp 抠图 / 落库，详见下表）；首次请求含加载模型会话约 **1.5 s** |
 | 贴纸生成（CPU） | U²-Netp 预热后单张约 **0.23–0.41 s**；首次调用含会话初始化约 **1.1 s**（在端到端耗时之内） |
 | 缓存命中 | 同图再次上传：服务端 **3 ms**，含 HTTP 往返 **约 29 ms** |
-| 双栏 / 移动端 | 1440×900 与 390×844@2x 全流程检查与截图通过 |
-| 测试 | pytest **15/15**；E2E **27/27**；oxlint 0 warning；`tsc -b` 通过 |
+| 双栏 / 移动端 | 1440×900 与 390×844@2x 全流程检查与截图通过（含桌面与触屏拖动交换） |
+| 测试 | pytest **17/17**；E2E **37/37**；oxlint 0 warning；`tsc -b` 通过 |
 
 对应的工程手段：
 
-- **客户端**：Canvas 压缩后再上传；`createImageBitmap` + OffscreenCanvas / Canvas；`AbortController` 15s 超时与新请求抢占；TanStack Query 缓存与失效；手账每页 12 条 + 游标分页；搜索 250ms 防抖；图片 `loading="lazy"`；动画只使用 `transform` / `opacity`；`prefers-reduced-motion` 降级。
-- **服务端**：精确哈希快速路径；dHash 只比对最近 200 条；Pillow、CLIP 与 U²-Netp 推理放线程池；贴纸按 SHA 幂等落盘；SQLite WAL + 索引；统计聚合查询；静态资源 GZip + 哈希资源 immutable 长缓存；`index.html` no-cache；上传大小限制与 Pillow 校验、重新编码去 EXIF。
+- **客户端**：Canvas 压缩后再上传；`createImageBitmap` + OffscreenCanvas / Canvas；`AbortController` 15s 超时与新请求抢占；TanStack Query 缓存与失效；手账每页 12 条 + 偏移游标分页；搜索 250ms 防抖；手账拖动用原生 Pointer Events + 乐观交换，失败回滚、成功后只标脏其它查询不重置分页；图片 `loading="lazy"`；动画只使用 `transform` / `opacity`；`prefers-reduced-motion` 降级。
+- **服务端**：精确哈希快速路径；dHash 只比对最近 200 条；Pillow、CLIP 与 U²-Netp 推理放线程池；贴纸按 SHA 幂等落盘；SQLite WAL + 索引（手账按 `sort_order DESC, id DESC` 索引与单条 `UPDATE` 原子交换）；统计聚合查询；静态资源 GZip + 哈希资源 immutable 长缓存；`index.html` no-cache；上传大小限制与 Pillow 校验、重新编码去 EXIF。
 - **模型**：CLIP 视觉 q4 ONNX 63.6MB + 预计算文本向量 0.8MB + U²-Netp 4.57MB，无 PyTorch / GPU 依赖；会话常驻内存，词向量矩阵与分词器不参与在线推理。
 
 ---
@@ -451,7 +463,7 @@ E2E（Edge headless）：27/27 通过，0 条 console/page error
 
 ## 截图
 
-全部截图位于 `docs/screenshots/`，由 `e2e.bat` 在 1440×900 桌面端与 390×844@2x 移动端自动生成。
+全部 23 张截图位于 `docs/screenshots/`，由 `e2e.bat` 在 1440×900 桌面端与 390×844@2x 移动端自动生成。
 
 ### 真实照片分类
 
@@ -466,8 +478,9 @@ E2E（Edge headless）：27/27 通过，0 条 console/page error
 | ![空状态](docs/screenshots/desktop-01-empty.png) 空状态：上传引导 + 手绘相机 + 示例场景 | ![扫描态](docs/screenshots/desktop-02-scanning.png) 识别中：扫描线 + 骨架屏 |
 | ![贴纸画布](docs/screenshots/desktop-03-stickers.png) 贴纸画布：错峰弹入 + 胶带 / 邮票 | ![悬停定位](docs/screenshots/desktop-04-hover-bbox.png) 悬停贴纸 → 原图 bbox 定位 |
 | ![词卡](docs/screenshots/desktop-05-wordcard.png) 词卡：大号衬线 + 音标 + 发音声波 + 配色 + 贴纸图 | ![右键菜单](docs/screenshots/desktop-06-context-menu.png) 右键 / 长按自定义菜单 |
-| ![手账本](docs/screenshots/desktop-07-journal.png) 手账本抽屉：带图贴纸卡片 / 搜索 / 合集 / 分页 / 撤销 | ![统计](docs/screenshots/desktop-08-stats.png) 统计：缓存命中率 / 7 天扫描 / Top 词 / 本地 CLIP 来源 |
+| ![手账本](docs/screenshots/desktop-07-journal.png) 手账本抽屉：带图贴纸卡片 / 搜索 / 合集 / 分页 / 撤销 / 拖动提示 | ![统计](docs/screenshots/desktop-08-stats.png) 统计：缓存命中率 / 7 天扫描 / Top 词 / 本地 CLIP 来源 |
 | ![失败态](docs/screenshots/desktop-09-error.png) 失败态：手绘插画 + 排查指引 | ![大图压缩](docs/screenshots/desktop-10-upload-compressed.png) 3000×2250 大图压缩到 1280×960 |
+| ![拖动中](docs/screenshots/desktop-13-journal-drag.png) 拖动中：原位置半透明占位、浮动卡片跟随、目标卡片暖橘描边 | ![交换后](docs/screenshots/desktop-14-journal-swapped.png) 松手交换并落库：刷新后顺序保持（glasses 与 plant 互换） |
 
 ### 移动端 390×844
 
@@ -475,7 +488,7 @@ E2E（Edge headless）：27/27 通过，0 条 console/page error
 | --- | --- | --- |
 | ![移动空态](docs/screenshots/mobile-01-empty.png) 空状态 | ![移动贴纸](docs/screenshots/mobile-02-stickers.png) 识别后自动定位画布 | ![长按菜单](docs/screenshots/mobile-03-longpress-menu.png) 触屏长按菜单 |
 | ![移动词卡](docs/screenshots/mobile-04-wordcard.png) 底部词卡 | ![移动手账](docs/screenshots/mobile-05-journal.png) 手账面板：带图贴纸卡片 | ![移动统计](docs/screenshots/mobile-06-stats.png) 统计面板 |
-| ![移动分类](docs/screenshots/mobile-07-classify.png) 真实照片分类：主体贴纸 + 候选词（含缓存命中提示） | | |
+| ![移动分类](docs/screenshots/mobile-07-classify.png) 真实照片分类：主体贴纸 + 候选词（含缓存命中提示） | ![移动拖动](docs/screenshots/mobile-08-journal-drag.png) 触屏拖握把交换：半透明占位 + 目标高亮 | ![移动交换后](docs/screenshots/mobile-09-journal-swapped.png) 刷新后顺序保持（plant 与 bus 互换） |
 
 ---
 
@@ -489,10 +502,10 @@ E2E（Edge headless）：27/27 通过，0 条 console/page error
 - **远程 Provider 未联调**：OpenAI 兼容适配代码保留为可选，本仓库未配置 Key，未做真实远程调用。
 - **HEIC 不支持**：上传前请转换为 JPG / PNG / WebP；后端只接受 Pillow 可解码的图片。
 - **发音依赖浏览器声音列表**：无英文语音包或禁用 `speechSynthesis` 的环境可能无声，按钮会给出提示。
-- **手账笔记 / 合集 / 拖拽排序**：后端接口已支持笔记、合集、图片与位置更新，界面目前默认收藏到「默认」合集并展示已有笔记；编辑入口与自由拖拽留待后续版本。
+- **手账笔记 / 合集 / 摆位**：卡片已支持在已加载卡片之间拖动交换位置并持久化顺序（桌面整卡 / 触屏握把 / 方向键）；暂不支持自由像素摆位、多选批量移动，以及跨筛选或未加载分页的卡片交换。后端接口已支持笔记、合集、图片与位置更新，界面目前默认收藏到「默认」合集并展示已有笔记，笔记 / 合集编辑入口留待后续版本。
 - **单用户本地应用**：无登录、无云同步，默认只监听 `127.0.0.1:8010`，请勿直接暴露到公网；所有数据在 `backend/data`，删除该目录即可重置。
 - **浏览器回归范围**：在 Edge / Chromium 上完成截图与 E2E；Firefox / Safari 未做完整回归。
-- **下一版候选**：扩展词表与提示词模板集成、多物体检测 / 实例分割（选用宽松许可小模型）、远程 Provider 联调、TTS 缓存、手账导出 PNG / Markdown、合集与笔记编辑、贴纸自由摆位（动态引入 Konva）。
+- **下一版候选**：扩展词表与提示词模板集成、多物体检测 / 实例分割（选用宽松许可小模型）、远程 Provider 联调、TTS 缓存、手账导出 PNG / Markdown、合集与笔记编辑、贴纸自由摆位与跨页拖动（动态引入 Konva）。
 
 ---
 
