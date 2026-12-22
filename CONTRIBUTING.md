@@ -44,8 +44,8 @@ backend/.venv/bin/python -m pip install -r backend/requirements.txt
 提交 PR 前请至少运行：
 
 ```powershell
-test.bat          # 后端 pytest + 前端 oxlint + tsc/vite build
-e2e.bat           # 可选但推荐：Playwright E2E（21 项断言 + 19 张桌面/移动截图），需要本机 Edge
+test.bat          # 后端 pytest 15 项 + 前端 oxlint + tsc/vite build
+e2e.bat           # 可选但推荐：Playwright E2E（27 项断言 + 19 张桌面/移动截图），需要本机 Edge
 ```
 
 非 Windows 环境等价命令：
@@ -61,10 +61,11 @@ e2e.bat           # 可选但推荐：Playwright E2E（21 项断言 + 19 张桌�
 
 ### 后端
 
-- 保持 `providers/`（模型适配）→ `services/`（识别/图像/哈希）→ `routers/`（HTTP）的分层，不把推理逻辑写进路由。
-- 所有真实图片识别默认走本地 Provider；不要把远程识别 API 设为默认，也不要在模型缺失或失败时回退成固定演示词。
-- 置信度低于阈值必须返回 `uncertain: true`，由前端展示「无法确定」，不要为了“看起来准确”而降低默认阈值或硬猜。
-- 分类结果不裁剪贴纸、不返回伪造 bbox；改动缓存逻辑时保证 `label` / `predictions` / `uncertain` 命中缓存后能正确恢复。
+- 保持 `providers/`（模型适配）→ `services/`（识别/图像/贴纸/哈希）→ `routers/`（HTTP）的分层，不把推理逻辑写进路由。
+- 所有真实图片识别默认走本地 Provider（`local-clip`）；不要把远程识别 API 设为默认，也不要在模型缺失或失败时回退成固定演示词。
+- 分类结果只展示置信度严格大于 `WJ_CLASSIFY_THRESHOLD`（默认 `0.1`）的候选，最多 5 个；Top-1 小于等于阈值必须返回 `uncertain: true`，由前端展示「无法确定」，不要为了“看起来准确”而降低默认阈值或硬猜。
+- 零样本分类不返回伪造的检测框（`bbox` 固定为整图 `[0,0,1,1]`）；分类结果通过 U²-Netp 生成主体贴纸（失败或无主体时回退整图圆角贴纸），并将贴纸 URL 同步写入 `sticker_url`、`words[0].crop_url` 与每个候选的 `crop_url`；手账 `image_url` 只允许空或本站 `/media/` 下的相对路径。
+- 改动缓存逻辑时保证 `label` / `predictions` / `uncertain` / `sticker_url` 命中缓存后能正确恢复；缓存恢复时按当前阈值重新过滤候选并重算 `uncertain`，旧的 `local-classify` 非示例缓存不迁移。
 - 更新 API 字段时同步修改 `schemas.py`、`frontend/src/lib/types.ts`、`README.md` 与测试。
 
 ### 前端
@@ -74,13 +75,14 @@ e2e.bat           # 可选但推荐：Playwright E2E（21 项断言 + 19 张桌�
 - 加载态、空态、失败态都要有手绘插画或手绘元素兜底。
 - 上传前保持 Canvas 压缩（长边 ≤1280，WebP/JPEG 0.85）与 `AbortController` 取消/抢占逻辑。
 - 新增界面文案保持中文，英文类名仅在没有中文释义时回退展示。
+- 分类判定的依据是 `sticker_url` 或非空 `predictions`（且 `!demo && !fallback`），不能只看 `predictions.length > 0`——低置信度不确定态的候选会被阈值过滤为空，但仍会生成贴纸。
 
 ### 模型与素材
 
 - 不要提交 `node_modules/`、`.venv/`、`frontend/dist/`、`backend/data/`、`.env` 或日志。
 - 新增或替换模型、图片、字体等第三方素材时，必须在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 写明来源、作者、许可证与是否修改，并确认许可允许再分发。
-- 不要把 AGPL / 非商用限制的模型或素材混入仓库。
-- 模型文件若超过 50MB 请先开 Issue 讨论（当前 MobileNetV3 权重约 21.9MB，可直接入库）。
+- 不要把 AGPL / GPL / 非商用限制的模型或素材混入仓库。
+- 模型文件若超过 50MB 请先开 Issue 讨论（当前随仓库提供的 CLIP 视觉权重 `clip_vision_q4.onnx` 约 63.6MB，U²-Netp 约 4.57MB，均已在 v0.2.0 许可审查后入库）。
 
 ### 提交与 PR
 
@@ -90,7 +92,7 @@ e2e.bat           # 可选但推荐：Playwright E2E（21 项断言 + 19 张桌�
 
 ## 词汇种子与标签
 
-- `backend/seed/words.json`（144 个常用词）和 `backend/seed/coco_words.json`（44 个补充物体词）是手账词卡的数据源，修改时保持 `word / ipa / meaning / pos / example / category` 字段完整。
-- `backend/models/imagenet_labels.json` 的 `id2label` / `label_en` / `cn` 索引必须与权重 `id2label` 严格对应，禁止按数组下标直接套用其他顺序的标签表；修改中文释义时请人工校对，并在 `THIRD_PARTY_NOTICES.md` 说明来源。
+- `backend/seed/words.json`（144 个核心词）、`backend/seed/coco_words.json`（44 个补充物体词）与 `backend/seed/common_words.json`（212 个扩展日常词）合并为 400 个唯一常用词，是手账词卡与 CLIP 零样本词表的数据源；修改时保持 `word / ipa / meaning / pos / example / category` 字段完整，合并后不重复。
+- `backend/models/clip_vocab.json` 的 `words` 顺序必须与 `backend/models/clip_text_embeddings.npy` 的行顺序严格一致，中文释义从 `words` 种子读取；改动词表后需运行 `tools/build_clip_embeddings.py` 重新生成文本向量（需要离线文本模型与分词器，未随仓库分发，详见 `THIRD_PARTY_NOTICES.md`），并同步更新测试中的词数断言。
 
 再次感谢你的贡献！

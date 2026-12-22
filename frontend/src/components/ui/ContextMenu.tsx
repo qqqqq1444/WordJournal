@@ -9,6 +9,7 @@ import { useAppStore, type ContextMenuState } from '../../store/useAppStore'
 
 function MenuBody({ menu }: { menu: ContextMenuState }) {
   const colorOverrides = useAppStore((s) => s.colorOverrides)
+  const result = useAppStore((s) => s.result)
   const closeMenu = useAppStore((s) => s.closeMenu)
   const setSelectedWord = useAppStore((s) => s.setSelectedWord)
   const openDrawer = useAppStore((s) => s.openDrawer)
@@ -90,7 +91,8 @@ function MenuBody({ menu }: { menu: ContextMenuState }) {
             role="menuitem"
             disabled={saveWord.isPending}
             onClick={() => {
-              saveWord.mutate({ word: word.word, color, rotation: rotationFor(word.word, 0) })
+              const imageUrl = word.crop_url || result?.sticker_url || result?.thumb_url || ''
+              saveWord.mutate({ word: word.word, color, rotation: rotationFor(word.word, 0), image_url: imageUrl })
               closeMenu()
             }}
             className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm font-bold text-ink transition-colors hover:bg-paper-2 disabled:opacity-60"

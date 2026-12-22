@@ -2,6 +2,42 @@
 
 本项目的显著变更记录在此文件。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.2.0] - 2026-12-22
+
+从 MobileNetV3/ImageNet-1k 闭集分类升级为「CLIP ViT-B/32 零样本 + 400 个日常常用词 + U²-Netp 主体抠图贴纸」。
+
+### 新增
+
+- 本地 CLIP ViT-B/32 零样本分类 Provider `local-clip`（`clip-vision-q4.onnx`，MIT，CPU ONNX Runtime）：视觉编码器 + 400×512 预计算文本向量矩阵，`softmax(100 × 余弦相似度)` 得到 400 个常用词的概率；结果只返回置信度最高 5 个候选，由 `WJ_CLASSIFY_THRESHOLD`（默认 `0.1`）统一过滤与判定 `uncertain`。
+- 400 个日常常用词表：原有 188 个内置词（`words.json` 144 + `coco_words.json` 44）+ 新增 `backend/seed/common_words.json` 212 个扩展词，全部带中文释义、音标、词性、例句与分类，启动时并入本地词库；不再出现 `alp`、`bell cote`、`window screen` 等 ImageNet 冷门类名。
+- U²-Netp 主体抠图贴纸（`backend/app/services/stickers.py`，Apache-2.0，约 4.57MB）：对真实照片生成透明底、白边 RGBA WebP 主体贴纸，保存到 `WJ_DATA_DIR/stickers/{sha}.webp`，通过 `/media/stickers/*` 提供不可变长缓存；纯色/低对比度/找不到明显主体时回退整图圆角贴纸，分割失败不阻断识别。
+- 识别响应新增 `sticker_url` 与 `predictions[].crop_url`；分类主词条 `words[0].crop_url` 同步指向贴纸；低置信度 `uncertain` 时 `predictions` 可为空，但贴纸与 Top-1 参考类别仍保留。
+- 手账支持带图贴纸：`journal.image_url` 随单词一起保存贴纸 URL；新增/修改接口仅接受空或本站 `/media/` 相对路径（拒绝外链、脚本与目录穿越）；旧库启动时自动 `ALTER TABLE` 迁移补列，旧记录默认空字符串。手账卡片、词卡、贴纸画布与分类面板均展示带图贴纸；3 张示例场景图收藏时使用各自 bbox 裁剪图 `crop_url` 作为 `image_url`。
+- 前端分类面板新增主体贴纸预览、参考类别卡片与「无法确定」说明；手账卡片有图时显示贴纸图，无图时保留 `WordIcon` 图标兜底。
+- 新增 `tools/build_clip_embeddings.py`：可复现地离线生成 400 词文本向量与 `clip_vocab.json`（分词器/文本模型不随仓库分发）。
+- 新增许可文件 `licenses/CLIP-MIT.txt`，`THIRD_PARTY_NOTICES.md` 补充 CLIP（MIT）与 U²-Netp（Apache-2.0）来源、版本、SHA-256 与修改说明。
+- 新增测试：400 词种子完整性、CLIP 分类与阈值过滤、不确定态仍生成贴纸、缓存命中与按当前阈值重新过滤、手账带图收藏与非法 `image_url` 校验、纯色图回退整图贴纸。
+
+### 变更
+
+- 默认本地识别由 `local-classify`（MobileNetV3）切换为 `local-clip`（CLIP ViT-B/32）；`/api/health` 返回 `provider=local-clip`、`model=clip-vision-q4.onnx`、`words=400`，版本号升至 `0.2.0`。
+- 候选词展示规则改为「只显示置信度 > `WJ_CLASSIFY_THRESHOLD`（默认 0.1）的候选，最多 5 个」；Top-1 ≤ 阈值时 `uncertain=true` +「无法确定」，并仅以 Top-1 作参考类别；阈值调高/调低后缓存命中的结果会按当前阈值重新计算。
+- 分类词条直接使用 400 词库的完整元数据（中文释义、音标、词性、例句、分类），不再按需 upsert 冷门标签；前端词卡可显示音标与例句。
+- 旧库迁移：删除非示例场景的旧 `local-classify` 识别缓存（3 张示例场景缓存保留）；清理不再使用的 ImageNet 冷词，但保留仍被旧手账引用的词条（例如线上历史收藏的 `reflex camera`）。
+- 前端文案更新为「本地 CLIP ViT-B/32 · 400 常用词」，统计面板识别来源改为 `local-clip` /「本地识别 · CLIP ViT-B/32」。
+- E2E 断言与截图更新：真实照片分类改为 `bus` / 公交车 + 贴纸预览 + 带图收藏，手账卡片校验贴纸图加载，低置信度显示「无法确定」且不展示候选。
+
+### 移除
+
+- 移除 MobileNetV3-Large 100 权重 `backend/models/mobilenetv3_large_100.ra_in1k.onnx`（21.9MB）、`imagenet_labels.json`、`mobilenetv3_config.json`、`mobilenetv3_preprocessor.json` 与 `backend/app/providers/local_classify.py`。
+- 移除 `THIRD_PARTY_NOTICES.md` 中的 MobileNetV3 与 ImageNet 中文标签章节；仓库同时不含旧 YOLO11n（AGPL-3.0）资产。
+
+### 测试
+
+- 后端 pytest 15 项通过（含 400 词种子完整性、CLIP 分类候选与贴纸、阈值过滤与缓存重算、纯色图回退整图贴纸、手账带图 CRUD 与 URL 校验、Provider 失败降级）。
+- 前端 oxlint 0 warning，`tsc -b` 与 `vite build` 通过。
+- Playwright E2E 27 项断言通过（桌面端 19 项 + 移动端 8 项，0 条 console/page error），更新 19 张桌面/移动端截图（含分类贴纸预览、带图手账卡片与无法确定态）。
+
 ## [0.1.0] - 2026-12-21
 
 首个公开开源版本。

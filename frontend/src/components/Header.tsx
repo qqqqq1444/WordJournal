@@ -59,7 +59,7 @@ export function Header({ health, healthError, stats }: HeaderProps) {
               mock
                 ? '当前为示例演示模式'
                 : local
-                  ? '本地 MobileNetV3 分类已就绪：上传照片会返回 Top-5 类别与置信度'
+                  ? '本地 CLIP ViT-B/32 已就绪：上传照片会返回最可能的单词与置信度，并抠出主体做成贴纸'
                   : `已连接 ${health?.provider ?? 'AI'}`
             }
             className={

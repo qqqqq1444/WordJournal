@@ -4,7 +4,23 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+
+def _clean_media_url(value: str) -> str:
+    """手账贴纸地址只允许空或本站 /media/ 下的相对路径。"""
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return ""
+    if (
+        len(cleaned) > 300
+        or not cleaned.startswith("/media/")
+        or ".." in cleaned
+        or "\\" in cleaned
+        or "//" in cleaned
+    ):
+        raise ValueError("image_url 仅支持本站 /media/ 下的图片地址")
+    return cleaned
 
 
 class WordOut(BaseModel):
@@ -25,12 +41,14 @@ class Prediction(BaseModel):
     label: str
     cn: str = ""
     confidence: float = 0.0
+    crop_url: str = ""
 
 
 class RecognizeOut(BaseModel):
     image_hash: str
     image_url: str
     thumb_url: str
+    sticker_url: str = ""
     width: int
     height: int
     words: list[WordOut]
@@ -65,6 +83,7 @@ class DemoOut(BaseModel):
 
 class JournalIn(BaseModel):
     word: str = Field(min_length=1, max_length=64)
+    image_url: str = Field(default="", max_length=300)
     note: str = Field(default="", max_length=500)
     collection: str = Field(default="默认", max_length=32)
     color: str = Field(default="butter", max_length=16)
@@ -72,14 +91,25 @@ class JournalIn(BaseModel):
     pos_x: float = 0.0
     pos_y: float = 0.0
 
+    @field_validator("image_url")
+    @classmethod
+    def _check_image_url(cls, value: str) -> str:
+        return _clean_media_url(value)
+
 
 class JournalUpdate(BaseModel):
+    image_url: Optional[str] = Field(default=None, max_length=300)
     note: Optional[str] = Field(default=None, max_length=500)
     collection: Optional[str] = Field(default=None, max_length=32)
     color: Optional[str] = Field(default=None, max_length=16)
     rotation: Optional[float] = None
     pos_x: Optional[float] = None
     pos_y: Optional[float] = None
+
+    @field_validator("image_url")
+    @classmethod
+    def _check_image_url(cls, value: Optional[str]) -> Optional[str]:
+        return None if value is None else _clean_media_url(value)
 
 
 class JournalItemOut(BaseModel):
@@ -90,6 +120,7 @@ class JournalItemOut(BaseModel):
     pos: str = ""
     example: str = ""
     category: str = "object"
+    image_url: str = ""
     note: str = ""
     collection: str = "默认"
     color: str = "butter"

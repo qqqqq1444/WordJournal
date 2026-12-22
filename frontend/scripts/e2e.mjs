@@ -174,12 +174,20 @@ async function shot(page, name, fullPage = false) {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(500)
 
-  // 手账抽屉
+  // 手账抽屉：5 张带图贴纸卡片（示例场景按 bbox 裁剪的实拍贴纸）
   await page.getByRole('button', { name: '展开手账本' }).click()
-  await page.waitForTimeout(1000)
+  await page.waitForTimeout(1200)
   await shot(page, 'desktop-07-journal.png')
   const panelText = await page.locator('section[aria-label="我的手账本"]').innerText()
   check('desktop: journal total 5', panelText.includes('共 5 条手账贴纸'), panelText.slice(0, 120))
+  const journalStickerImgs = await page.locator('section[aria-label="我的手账本"] img').evaluateAll(
+    (imgs) => imgs.map((el) => ({ alt: el.alt, ok: el.complete && el.naturalWidth > 0 })),
+  )
+  check(
+    'desktop: journal cards show sticker images',
+    journalStickerImgs.length >= 5 && journalStickerImgs.every((im) => im.ok),
+    JSON.stringify(journalStickerImgs),
+  )
 
   // 统计
   await page.locator('section[aria-label="我的手账本"]').getByRole('button', { name: '统计' }).click()
@@ -187,7 +195,12 @@ async function shot(page, name, fullPage = false) {
   await page.waitForTimeout(900)
   await shot(page, 'desktop-08-stats.png')
   const statsText = await page.locator('section[aria-label="我的手账本"]').innerText()
-  check('desktop: stats rendered', statsText.includes('缓存命中率') && statsText.includes('最近 7 天扫描'))
+  check(
+    'desktop: stats rendered',
+    statsText.includes('缓存命中率') &&
+      statsText.includes('最近 7 天扫描') &&
+      statsText.includes('本地识别 · CLIP ViT-B/32'),
+  )
   await page.getByRole('button', { name: '收起手账本' }).click()
   await page.waitForTimeout(700)
 
@@ -207,28 +220,56 @@ async function shot(page, name, fullPage = false) {
   await page.unroute('**/api/recognize', errRoute)
   check('desktop: error state rendered', (await page.locator('#sticker-board').innerText()).includes('识别走神了'))
 
-  // 真实照片分类：公交车照片 → Top-5 类别与置信度面板
+  // 真实照片分类：公交车照片 → 主体贴纸 + 置信度 > 10% 的候选词面板
   await page.locator('input[type="file"]').first().setInputFiles(BUS)
   await page.getByText('图片里是什么').first().waitFor({ timeout: 20000 })
   await page.waitForTimeout(1300)
   await shot(page, 'desktop-11-classify.png')
   const classifyText = await page.locator('#sticker-board').innerText()
+  const candidateTags = classifyText.match(/#\d/g) || []
+  const stickerPreview = page.locator('#sticker-board img[alt="识别主体贴纸"]').first()
+  const stickerPreviewLoaded =
+    (await stickerPreview.count()) === 1 &&
+    (await stickerPreview.evaluate((el) => el.complete && el.naturalWidth > 0))
   check(
-    'desktop: classify top-5 rendered',
-    classifyText.includes('trolleybus') &&
-      classifyText.includes('无轨电车') &&
-      (classifyText.match(/#\d/g) || []).length === 5 &&
-      classifyText.includes('本地 MobileNetV3 ImageNet'),
-    classifyText.replace(/\s+/g, ' ').slice(0, 120),
+    'desktop: classify candidates + sticker rendered',
+    classifyText.includes('bus') &&
+      classifyText.includes('公交车') &&
+      classifyText.includes('本地 CLIP ViT-B/32') &&
+      classifyText.includes('400 常用词') &&
+      classifyText.includes('候选词 · 置信度 > 10%') &&
+      candidateTags.length >= 1 &&
+      candidateTags.length <= 5 &&
+      stickerPreviewLoaded,
+    classifyText.replace(/\s+/g, ' ').slice(0, 160),
   )
-  await page.locator('#sticker-board').getByRole('button', { name: /trolleybus/ }).first().click()
+  await page.locator('#sticker-board').getByRole('button', { name: /bus/ }).first().click()
   await page.locator('[role="dialog"]').waitFor({ timeout: 5000 })
-  await page.waitForTimeout(600)
-  check('desktop: classify word card dialog', (await page.locator('[role="dialog"]').getAttribute('aria-label')) === 'trolleybus 词卡')
+  await page.waitForTimeout(700)
+  const classifyDialog = page.locator('[role="dialog"]')
+  const classifyDialogText = await classifyDialog.innerText()
+  const dialogSticker = classifyDialog.locator('img[alt="bus 主体贴纸"]').first()
+  const dialogStickerLoaded =
+    (await dialogSticker.count()) === 1 &&
+    (await dialogSticker.evaluate((el) => el.complete && el.naturalWidth > 0))
+  check(
+    'desktop: classify word card dialog with sticker',
+    (await classifyDialog.getAttribute('aria-label')) === 'bus 词卡' &&
+      classifyDialogText.includes('公交车') &&
+      classifyDialogText.includes('/bʌs/') &&
+      dialogStickerLoaded,
+    classifyDialogText.replace(/\s+/g, ' ').slice(0, 120),
+  )
+  // 收藏分类词：贴纸图 URL 随单词一起写入手账
+  await classifyDialog.getByRole('button', { name: /收藏到手账本/ }).click()
+  await page.waitForTimeout(900)
+  check('desktop: save classified word with sticker', (await classifyDialog.innerText()).includes('已收藏'))
   await page.getByRole('button', { name: '关闭词卡' }).click()
-  await page.waitForTimeout(400)
+  await page.waitForTimeout(600)
+  const savedAfterClassify = await page.evaluate(() => document.body.innerText.match(/已收藏\s*(\d+)/)?.[1])
+  check('desktop: saved count = 6 after classify save', savedAfterClassify === '6', `got ${savedAfterClassify}`)
 
-  // 低置信度纯色图 → 无法确定（不硬猜）
+  // 低置信度纯色图 → 无法确定（不硬猜，不展示候选）
   await page.locator('input[type="file"]').first().setInputFiles({
     name: 'cream.png',
     mimeType: 'image/png',
@@ -238,11 +279,33 @@ async function shot(page, name, fullPage = false) {
   await page.waitForTimeout(1100)
   await shot(page, 'desktop-12-uncertain.png')
   const uncertainText = await page.locator('#sticker-board').innerText()
+  const uncertainStickers = await page.locator('#sticker-board img[alt="识别主体贴纸"]').count()
   check(
     'desktop: low confidence shows uncertain',
-    uncertainText.includes('无法确定') && uncertainText.includes('最可能的类别') && uncertainText.includes('置信度 1%'),
-    uncertainText.replace(/\s+/g, ' ').slice(0, 120),
+    uncertainText.includes('无法确定') &&
+      uncertainText.includes('最可能的类别') &&
+      /置信度 \d+%（低于 10% 阈值）/.test(uncertainText) &&
+      !/#\d/.test(uncertainText) &&
+      uncertainStickers === 0,
+    uncertainText.replace(/\s+/g, ' ').slice(0, 160),
   )
+
+  // 手账抽屉：分类收藏的 bus 卡片带主体贴纸图（image_url 已落库）
+  await page.getByRole('button', { name: '展开手账本' }).click()
+  await page.waitForTimeout(1100)
+  const journalAfterClassify = await page.locator('section[aria-label="我的手账本"]').innerText()
+  check(
+    'desktop: journal includes classified sticker card',
+    journalAfterClassify.includes('共 6 条手账贴纸') && journalAfterClassify.includes('bus'),
+    journalAfterClassify.replace(/\s+/g, ' ').slice(0, 120),
+  )
+  const busStickerImg = page.locator('section[aria-label="我的手账本"] img[alt="bus 贴纸"]').first()
+  const busStickerLoaded =
+    (await busStickerImg.count()) === 1 &&
+    (await busStickerImg.evaluate((el) => el.complete && el.naturalWidth > 0))
+  check('desktop: classified sticker image loaded in journal', busStickerLoaded)
+  await page.getByRole('button', { name: '收起手账本' }).click()
+  await page.waitForTimeout(500)
 
   summary.desktop = { errors, screenshots: fs.readdirSync(OUT).filter((f) => f.startsWith('desktop-')) }
   check('desktop: no console/page errors', errors.length === 0, errors.join(' | '))
@@ -319,7 +382,7 @@ async function shot(page, name, fullPage = false) {
   await page.getByRole('button', { name: '关闭词卡' }).click()
   await page.waitForTimeout(500)
 
-  // 真实照片分类：公交车照片 → Top-5（移动端）
+  // 真实照片分类：公交车照片 → 主体贴纸 + 候选词（移动端）
   await page.locator('input[type="file"]').first().setInputFiles(BUS)
   await page.getByText('图片里是什么').first().waitFor({ timeout: 20000 })
   await page.waitForTimeout(1800)
@@ -327,7 +390,16 @@ async function shot(page, name, fullPage = false) {
   await page.waitForTimeout(500)
   await shot(page, 'mobile-07-classify.png')
   const mClassify = await page.locator('#sticker-board').innerText()
-  check('mobile: classify top-5 rendered', mClassify.includes('trolleybus') && mClassify.includes('(Top-5)'), mClassify.replace(/\s+/g, ' ').slice(0, 100))
+  const mTags = mClassify.match(/#\d/g) || []
+  check(
+    'mobile: classify candidates + sticker rendered',
+    mClassify.includes('bus') &&
+      mClassify.includes('公交车') &&
+      mClassify.includes('本地 CLIP ViT-B/32') &&
+      mTags.length >= 1 &&
+      mTags.length <= 5,
+    mClassify.replace(/\s+/g, ' ').slice(0, 120),
+  )
 
   // 底部导航：手账 → 统计
   await page.getByRole('navigation').getByRole('button', { name: /手账/ }).click()
@@ -335,7 +407,13 @@ async function shot(page, name, fullPage = false) {
   await page.waitForTimeout(1000)
   await shot(page, 'mobile-05-journal.png')
   const mPanel = await page.locator('section[aria-label="我的手账本"]').innerText()
-  check('mobile: journal shows saved items', mPanel.includes('共 5 条手账贴纸'), mPanel.slice(0, 80))
+  check('mobile: journal shows saved items', mPanel.includes('共 6 条手账贴纸'), mPanel.slice(0, 80))
+  const mMobileSticker = await page
+    .locator('section[aria-label="我的手账本"] img[alt="bus 贴纸"]')
+    .first()
+    .evaluate((el) => el.complete && el.naturalWidth > 0)
+    .catch(() => false)
+  check('mobile: journal shows sticker image', Boolean(mMobileSticker))
 
   await page.locator('section[aria-label="我的手账本"]').getByRole('button', { name: '统计' }).click()
   await page.getByText('累计扫描').waitFor({ timeout: 5000 })

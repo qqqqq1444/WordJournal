@@ -28,6 +28,7 @@ function WordCardModal({ word }: { word: WordItem }) {
   const [speaking, setSpeaking] = useState(false)
   const [spoken, setSpoken] = useState(() => isSpoken(word.word))
   const speakTimer = useRef<number | null>(null)
+  const result = useAppStore((s) => s.result)
 
   const close = () => {
     stopSpeaking()
@@ -83,7 +84,8 @@ function WordCardModal({ word }: { word: WordItem }) {
       return
     }
     if (saveWord.isPending) return
-    saveWord.mutate({ word: word.word, color, rotation: rotationFor(word.word, 0) })
+    const imageUrl = word.crop_url || result?.sticker_url || result?.thumb_url || ''
+    saveWord.mutate({ word: word.word, color, rotation: rotationFor(word.word, 0), image_url: imageUrl })
   }
 
   return (
@@ -157,14 +159,14 @@ function WordCardModal({ word }: { word: WordItem }) {
           </div>
 
           {word.crop_url ? (
-            <div className="relative mt-4 overflow-hidden rounded-2xl border-2 border-white bg-white/75 shadow-pill">
+            <div className="relative mt-4 flex h-44 items-center justify-center overflow-hidden rounded-2xl border-2 border-white bg-paper-2/60 shadow-pill">
               <img
                 src={word.crop_url}
-                alt={`${word.word} 实拍裁剪`}
+                alt={`${word.word} 主体贴纸`}
                 loading="lazy"
                 decoding="async"
                 draggable={false}
-                className="h-40 w-full object-cover"
+                className="max-h-[152px] max-w-[82%] object-contain drop-shadow-[0_8px_10px_rgba(61,64,91,0.18)]"
               />
             </div>
           ) : null}

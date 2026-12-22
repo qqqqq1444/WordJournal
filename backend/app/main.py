@@ -96,11 +96,13 @@ app.include_router(recognize.router)
 app.include_router(journal.router)
 app.include_router(stats.router)
 
-# 本地图片静态目录（哈希文件名，长缓存）
+# 本地图片/贴纸静态目录（哈希文件名，长缓存）
 config.IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 config.THUMBS_DIR.mkdir(parents=True, exist_ok=True)
+config.STICKERS_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/media/images", StaticFiles(directory=str(config.IMAGES_DIR)), name="images")
 app.mount("/media/thumbs", StaticFiles(directory=str(config.THUMBS_DIR)), name="thumbs")
+app.mount("/media/stickers", StaticFiles(directory=str(config.STICKERS_DIR)), name="stickers")
 
 # 生产模式：由 FastAPI 直接托管前端构建产物
 if (config.FRONTEND_DIST / "index.html").exists():

@@ -5,6 +5,7 @@ export interface Prediction {
   label: string
   cn: string
   confidence: number
+  crop_url?: string
 }
 
 export interface WordItem {
@@ -24,6 +25,7 @@ export interface RecognizeResult {
   image_hash: string
   image_url: string
   thumb_url: string
+  sticker_url?: string
   width: number
   height: number
   words: WordItem[]
@@ -64,6 +66,7 @@ export interface JournalItem {
   pos: string
   example: string
   category: string
+  image_url: string
   note: string
   collection: string
   color: StickerColor
@@ -119,6 +122,7 @@ export interface Stats {
 
 export interface JournalPayload {
   word: string
+  image_url?: string
   note?: string
   collection?: string
   color?: StickerColor

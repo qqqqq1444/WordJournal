@@ -33,15 +33,17 @@ DB_PATH = Path(os.environ.get("WJ_DB_PATH", str(DATA_DIR / "wordjournal.db"))).r
 SEED_DIR = ROOT / "seed"
 WORDS_SEED = SEED_DIR / "words.json"
 COCO_WORDS_SEED = SEED_DIR / "coco_words.json"
+COMMON_WORDS_SEED = SEED_DIR / "common_words.json"
 DEMO_DIR = SEED_DIR / "demo"
 DEMO_SCENES = SEED_DIR / "demo_scenes.json"
 MODELS_DIR = ROOT / "models"
 IMAGES_DIR = DATA_DIR / "images"
 THUMBS_DIR = DATA_DIR / "thumbs"
+STICKERS_DIR = DATA_DIR / "stickers"
 FRONTEND_DIST = (ROOT.parent / "frontend" / "dist").resolve()
 
 APP_NAME = "WordJournal"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 # 上传与图像
 MAX_UPLOAD_BYTES = int(os.environ.get("WJ_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
@@ -53,25 +55,28 @@ WEBP_QUALITY = 85
 DHASH_MAX_DISTANCE = int(os.environ.get("WJ_DHASH_MAX_DISTANCE", "2"))
 PHASH_RECENT_LIMIT = int(os.environ.get("WJ_PHASH_RECENT_LIMIT", "200"))
 
-# 视觉 Provider：auto（远程优先，其次本地 MobileNetV3 分类）/ local / remote / mock
+# 视觉 Provider：auto（远程优先，其次本地 CLIP 零样本）/ local / remote / mock
 PROVIDER = os.environ.get("WJ_PROVIDER", "auto").strip().lower()
 VISION_BASE_URL = os.environ.get("VISION_BASE_URL", "").rstrip("/")
 VISION_API_KEY = os.environ.get("VISION_API_KEY", "")
 VISION_MODEL = os.environ.get("VISION_MODEL", "")
 VISION_TIMEOUT = float(os.environ.get("VISION_TIMEOUT", "8"))
 
-# 本地图像分类（MobileNetV3 ImageNet-1k ONNX，CPU）
-CLASSIFY_MODEL_PATH = Path(
-    os.environ.get("WJ_CLASSIFY_MODEL", str(MODELS_DIR / "mobilenetv3_large_100.ra_in1k.onnx"))
+# 本地 CLIP ViT-B/32 零样本分类（400 个日常常用词）与 U²-Netp 主体抠图（ONNX，CPU）
+CLIP_MODEL_PATH = Path(
+    os.environ.get("WJ_CLIP_MODEL", str(MODELS_DIR / "clip_vision_q4.onnx"))
 ).resolve()
-CLASSIFY_LABELS_PATH = Path(
-    os.environ.get("WJ_CLASSIFY_LABELS", str(MODELS_DIR / "imagenet_labels.json"))
+CLIP_EMBEDDINGS_PATH = Path(
+    os.environ.get("WJ_CLIP_EMBEDDINGS", str(MODELS_DIR / "clip_text_embeddings.npy"))
 ).resolve()
-CLASSIFY_PREPROC_PATH = Path(
-    os.environ.get("WJ_CLASSIFY_PREPROC", str(MODELS_DIR / "mobilenetv3_preprocessor.json"))
+CLIP_VOCAB_PATH = Path(
+    os.environ.get("WJ_CLIP_VOCAB", str(MODELS_DIR / "clip_vocab.json"))
 ).resolve()
-# Top-1 置信度低于此阈值视为“不确定”，前端显示「无法确定」
-CLASSIFY_THRESHOLD = float(os.environ.get("WJ_CLASSIFY_THRESHOLD", "0.5"))
+U2NET_MODEL_PATH = Path(
+    os.environ.get("WJ_U2NET_MODEL", str(MODELS_DIR / "u2netp.onnx"))
+).resolve()
+# Top-1 置信度低于此阈值视为“不确定”，前端显示「无法确定」；前端只展示 > 阈值的候选
+CLASSIFY_THRESHOLD = float(os.environ.get("WJ_CLASSIFY_THRESHOLD", "0.1"))
 
 CORS_ORIGINS = [
     "http://localhost:5173",

@@ -129,14 +129,14 @@ export function Sticker({ word, index, color, saved, onOpen, onMenu, onHover }: 
           </span>
 
           {word.crop_url ? (
-            <div className="relative mb-2.5 mt-1 overflow-hidden rounded-[15px] border-2 border-white bg-white/75 shadow-sm">
+            <div className="relative mb-2.5 mt-1 flex h-[104px] items-center justify-center overflow-hidden rounded-[15px] border-2 border-white bg-white/70 p-1.5 shadow-sm">
               <img
                 src={word.crop_url}
-                alt={`${word.word} 贴纸裁剪`}
+                alt={`${word.word} 单词贴纸`}
                 loading="lazy"
                 decoding="async"
                 draggable={false}
-                className="h-[92px] w-full object-cover"
+                className="max-h-full max-w-full object-contain drop-shadow-[0_5px_6px_rgba(61,64,91,0.18)]"
               />
             </div>
           ) : null}

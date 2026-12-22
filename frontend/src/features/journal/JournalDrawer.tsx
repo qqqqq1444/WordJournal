@@ -74,6 +74,18 @@ function JournalCard({
               {item.collection}
             </span>
           </div>
+          {item.image_url ? (
+            <div className="relative mt-1 flex h-[80px] items-center justify-center">
+              <img
+                src={item.image_url}
+                alt={`${item.word} 贴纸`}
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+                className="max-h-full max-w-[86%] object-contain drop-shadow-[0_6px_7px_rgba(61,64,91,0.2)]"
+              />
+            </div>
+          ) : null}
           <div
             className={cn(
               'mt-2 whitespace-nowrap font-display font-bold leading-none text-ink',
@@ -142,6 +154,7 @@ function JournalTab({
     mutationFn: (item: JournalItem) =>
       api.addJournal({
         word: item.word,
+        image_url: item.image_url || undefined,
         note: item.note,
         collection: item.collection,
         color: item.color,
@@ -336,6 +349,7 @@ export function JournalDrawer() {
       category: item.category,
       confidence: 1,
       bbox: [0, 0, 0, 0],
+      crop_url: item.image_url || undefined,
     }
     setSelectedWord(word)
   }

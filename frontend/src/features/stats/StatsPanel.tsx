@@ -96,8 +96,8 @@ export function StatsPanel({ stats, loading }: StatsPanelProps) {
           sub={
             stats.mock
               ? '演示模式 · 本地词库'
-              : stats.provider === 'local-classify'
-                ? '本地识别 · MobileNetV3 ImageNet'
+              : stats.provider === 'local-clip'
+                ? '本地识别 · CLIP ViT-B/32'
                 : `Provider · ${stats.provider}`
           }
           icon={<CalendarHeart size={17} className="text-ink" />}

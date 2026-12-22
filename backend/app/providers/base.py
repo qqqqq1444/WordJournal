@@ -18,6 +18,8 @@ class ProviderWord:
     example: str = ""
     category: str = "object"
     predictions: list[dict[str, Any]] = field(default_factory=list)
+    # 分类 Provider（如 CLIP 零样本）置 True：整图只有一个主词条，predictions 为候选类别
+    classification: bool = False
 
 
 class VisionProvider(ABC):

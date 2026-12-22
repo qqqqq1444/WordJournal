@@ -44,17 +44,37 @@ function GhostSticker({ word, rotate, className }: { word: string; rotate: numbe
   )
 }
 
-/** 把分类 Top-5 的某一项转成可收藏/发音的 WordItem，用于点击打开词卡。 */
-function predictionToWordItem(prediction: Prediction, all: Prediction[]): WordItem {
+/** 前端只展示置信度 > 10% 的候选（与后端阈值一致，双保险过滤），最多 5 个。 */
+const MIN_CONFIDENCE = 0.1
+const MAX_PREDICTIONS = 5
+
+/** 把分类候选转为可收藏/发音的 WordItem，用于点击打开词卡；Top-1 复用后端词表元数据。 */
+function predictionToWordItem(
+  prediction: Prediction,
+  all: Prediction[],
+  cropUrl?: string,
+  topWord?: WordItem,
+): WordItem {
+  const image = cropUrl || prediction.crop_url || topWord?.crop_url
+  if (topWord && topWord.word === prediction.label) {
+    return {
+      ...topWord,
+      meaning: prediction.cn || topWord.meaning,
+      confidence: prediction.confidence,
+      predictions: all,
+      crop_url: image,
+    }
+  }
   return {
     word: prediction.label,
     ipa: '',
     meaning: prediction.cn || prediction.label,
-    pos: 'n.',
+    pos: '',
     example: '',
     category: 'object',
     confidence: prediction.confidence,
     bbox: [0, 0, 1, 1],
+    crop_url: image,
     predictions: all,
   }
 }
@@ -72,18 +92,25 @@ function clamp01(v: number) {
   return Math.min(1, Math.max(0, v))
 }
 
-/** 图像分类 Top-5 面板：无 bbox、不裁剪，按置信度列出类别与中文释义。 */
+/** 图像分类面板：主体贴纸预览 + 只列出置信度 > 10% 的最多 5 个候选与中文释义；低置信度显示「无法确定」。 */
 function ClassifyPanel({
   predictions,
   uncertain,
+  topWord,
+  stickerUrl,
   onOpen,
 }: {
   predictions: Prediction[]
   uncertain: boolean
+  topWord?: WordItem
+  stickerUrl?: string
   onOpen: (word: WordItem) => void
 }) {
   const reduce = useReducedMotion()
-  const top = predictions[0]
+  // 后端已按当前阈值过滤并只返回最多 5 个；这里再做一次双保险过滤
+  const shown = predictions.filter((p) => p.confidence > MIN_CONFIDENCE).slice(0, MAX_PREDICTIONS)
+  const top = shown[0]
+  const reference = topWord
   return (
     <motion.div
       key="classify-panel"
@@ -97,48 +124,82 @@ function ClassifyPanel({
           <DoodleEmpty className="w-44 sm:w-48 -rotate-3" />
           <h3 className="mt-2 text-lg font-extrabold tracking-wide text-ink">无法确定</h3>
           <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-ink-soft">
-            置信度太低，模型不敢断言画面里是什么。换一张主体更清晰、主体更大的照片再试。
+            置信度太低（最可能的类别也没超过 10%），模型不敢断言画面里是什么。换一张主体更清晰、主体更大的照片再试。
           </p>
-          {top ? (
-            <div className="mt-5 rounded-2xl border border-ink/8 bg-white/80 p-4 text-left">
+          {reference ? (
+            <div className="mt-5 w-full max-w-xs rounded-2xl border border-ink/8 bg-white/80 p-4 text-left">
               <p className="mb-2 text-[11px] font-bold text-ink-soft">最可能的类别（供参考，未达阈值）</p>
               <div className="flex items-center gap-3">
                 <span className="flex shrink-0 h-10 w-10 items-center justify-center rounded-xl border border-white bg-white/70 shadow-sm">
                   <Crown size={16} className="text-butter" />
                 </span>
-                <div>
-                  <div className="font-display font-bold text-ink">{top.label}</div>
-                  {top.cn ? <div className="mt-0.5 text-[14px] text-ink/75">{top.cn}</div> : null}
+                <div className="min-w-0">
+                  <div className="truncate font-display font-bold text-ink">{reference.word}</div>
+                  {reference.meaning ? (
+                    <div className="mt-0.5 text-[14px] text-ink/75">{reference.meaning}</div>
+                  ) : null}
                 </div>
               </div>
-              <ConfidenceBar confidence={top.confidence} />
+              <ConfidenceBar confidence={reference.confidence} className="mt-2" />
               <p className="mt-1 text-[11px] font-semibold text-ink-soft">
-                {Math.round(top.confidence * 100)}%
+                置信度 {formatPct(reference.confidence)}（低于 10% 阈值）
               </p>
             </div>
           ) : null}
+          <p className="mt-4 text-[11px] font-semibold text-ink-soft">
+            本地 CLIP ViT-B/32 零样本 · 400 常用词
+          </p>
         </div>
       ) : (
         <div className="flex flex-1 flex-col">
-          <div className="mb-4 flex items-center justify-between gap-2 px-1">
+          {stickerUrl ? (
+            <div className="mb-4 flex justify-center">
+              <motion.div
+                initial={reduce ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.92 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 260, damping: 22 }}
+                className="relative flex h-[176px] w-full max-w-[320px] items-center justify-center"
+              >
+                <span className="absolute inset-x-10 bottom-5 h-6 rounded-full bg-ink/10 blur-xl" aria-hidden />
+                <img
+                  src={stickerUrl}
+                  alt="识别主体贴纸"
+                  draggable={false}
+                  decoding="async"
+                  className="relative max-h-[168px] max-w-full -rotate-2 object-contain drop-shadow-[0_12px_14px_rgba(61,64,91,0.24)]"
+                />
+              </motion.div>
+            </div>
+          ) : null}
+
+          <div className="mb-3 flex flex-wrap items-end justify-between gap-x-2 gap-y-1 px-1">
             <h3 className="text-[19px] font-extrabold leading-tight tracking-wide text-ink">
-              图片里是什么 <span className="text-[14px] font-bold text-ink-soft">(Top-5)</span>
+              图片里是什么{' '}
+              <span className="text-[13px] font-bold text-ink-soft">(候选词 · 置信度 &gt; 10%)</span>
             </h3>
             <p className="text-[11px] font-semibold text-ink-soft">
-              置信度 {Math.round((top?.confidence ?? 0) * 100)}% · 本地 MobileNetV3 ImageNet
+              最高置信度 {formatPct(top?.confidence ?? 0)} · 本地 CLIP ViT-B/32 · 400 常用词
             </p>
           </div>
           <div className="grid grid-cols-1 gap-3 px-1">
-            {predictions.map((prediction, i) => {
+            {shown.map((prediction, i) => {
               const isTop = i === 0
               return (
                 <motion.button
-                  key={i}
+                  key={prediction.id ?? prediction.label}
                   type="button"
-                  onClick={() => onOpen(predictionToWordItem(prediction, predictions))}
+                  onClick={() =>
+                    onOpen(
+                      predictionToWordItem(
+                        prediction,
+                        shown,
+                        prediction.crop_url || stickerUrl,
+                        topWord,
+                      ),
+                    )
+                  }
                   whileHover={reduce ? undefined : { scale: 1.02 }}
                   whileTap={{ scale: 0.98 }}
-                  disabled={i > 0 && uncertain}
                   className={cn(
                     'flex items-center gap-3 rounded-xl border px-3 py-2.5 text-left transition-colors',
                     isTop
@@ -160,21 +221,30 @@ function ClassifyPanel({
                   </div>
                   <div className="flex items-end gap-1.5 text-right">
                     <ConfidenceBar confidence={prediction.confidence} className="w-[110px]" />
-                    <span className="font-display font-bold text-[13px] text-ink">
-                      {Math.round(prediction.confidence * 100)}%
+                    <span className="w-9 font-display font-bold text-[13px] text-ink">
+                      {formatPct(prediction.confidence)}
                     </span>
                   </div>
                 </motion.button>
               )
             })}
           </div>
-          <p className="mt-3 text-[11px] font-semibold text-ink-soft">
-            点击类别查看词卡，可收藏到手账本；置信度由本地模型给出，仅供参考。
+          {shown.length === 0 ? (
+            <p className="rounded-2xl border border-ink/8 bg-white/70 px-4 py-3 text-sm font-semibold text-ink-soft">
+              没有超过 10% 置信度的候选词，换一张主体更清晰的照片试试。
+            </p>
+          ) : null}
+          <p className="mt-3 text-[11px] font-semibold leading-relaxed text-ink-soft">
+            点击类别查看词卡并收藏，主体贴纸会一起贴进手账本；只展示置信度大于 10% 的候选（最多 5 个），由本地 CLIP 模型零样本匹配 400 个常用词，仅供参考。
           </p>
         </div>
       )}
     </motion.div>
   )
+}
+
+function formatPct(confidence: number) {
+  return `${Math.round(clamp01(confidence) * 100)}%`
 }
 
 export function StickerBoard({ savedWords }: { savedWords: Set<string> }) {
@@ -192,8 +262,17 @@ export function StickerBoard({ savedWords }: { savedWords: Set<string> }) {
   const done = status === 'done' && result !== null
   const busy = status === 'compressing' || status === 'scanning'
   const predictions = result?.predictions ?? []
-  const isClassification = predictions.length > 0 && !result?.demo && !result?.fallback
+  // 分类结果（含低置信度 uncertain：候选被阈值过滤后 predictions 可能为空）以贴纸地址 / provider 判定
+  const isClassification = Boolean(
+    result &&
+      !result.demo &&
+      !result.fallback &&
+      (result.sticker_url || predictions.length > 0 || result.provider === 'local-clip'),
+  )
   const uncertain = result?.uncertain ?? false
+  const topWord = result?.words[0]
+  const stickerUrl = result?.sticker_url || topWord?.crop_url || ''
+  const topConfidence = predictions[0]?.confidence ?? topWord?.confidence ?? 0
 
   return (
     <section id="sticker-board" className="paper-card relative flex min-h-[560px] scroll-mt-3 flex-col rounded-[30px] p-4 sm:p-6">
@@ -216,7 +295,11 @@ export function StickerBoard({ savedWords }: { savedWords: Set<string> }) {
           {done ? (
             <>
               <span className="rounded-full bg-butter/55 px-3 py-1.5 text-xs font-bold text-ink">
-                {isClassification ? `置信度 ${Math.round(((predictions[0]?.confidence ?? 0)) * 100)}%` : `识别到 ${words.length} 个单词`}
+                {isClassification
+                  ? uncertain
+                    ? '无法确定'
+                    : `置信度 ${Math.round(topConfidence * 100)}%`
+                  : `识别到 ${words.length} 个单词`}
               </span>
               {result?.cached ? (
                 <span className="rounded-full bg-sage/25 px-3 py-1.5 text-xs font-bold text-ink">缓存命中</span>
@@ -348,7 +431,13 @@ export function StickerBoard({ savedWords }: { savedWords: Set<string> }) {
 
           {done && isClassification ? (
             <motion.div key="classify" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex flex-1 flex-col">
-              <ClassifyPanel predictions={result?.predictions ?? []} uncertain={uncertain} onOpen={setSelectedWord} />
+              <ClassifyPanel
+                predictions={predictions}
+                uncertain={uncertain}
+                topWord={topWord}
+                stickerUrl={stickerUrl}
+                onOpen={setSelectedWord}
+              />
             </motion.div>
           ) : null}
 

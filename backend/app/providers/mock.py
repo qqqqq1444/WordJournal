@@ -2,7 +2,7 @@
 """Mock Provider：只服务内置示例场景图。
 
 - 内置示例图按 SHA-256 / dHash 匹配，返回与画面呼应的 8 个词与 bbox；
-- 其他图片不再返回固定演示词（真实识别交给本地 MobileNetV3 分类 / 远程 Provider）。
+- 其他图片不再返回固定演示词（真实识别交给本地 CLIP 零样本分类 / 远程 Provider）。
 """
 from __future__ import annotations
 

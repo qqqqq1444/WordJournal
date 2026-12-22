@@ -58,6 +58,7 @@ CREATE INDEX IF NOT EXISTS idx_recognitions_id ON recognitions(id DESC);
 CREATE TABLE IF NOT EXISTS journal (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     word TEXT NOT NULL,
+    image_url TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     collection TEXT NOT NULL DEFAULT '默认',
     color TEXT NOT NULL DEFAULT 'butter',
@@ -81,6 +82,27 @@ CREATE INDEX IF NOT EXISTS idx_events_kind_time ON events(kind, created_at);
 """
 
 
+# 旧版 MobileNetV3 ImageNet-1k 分类器曾按需 upsert 的冷门类名；升级到 400 常用词后清理。
+# 若旧手账仍引用其中某个词（如历史收藏的 "reflex camera"），则保留该词条以免破坏旧记录。
+LEGACY_IMAGENET_WORDS = (
+    "reflex camera",
+    "harmonica",
+    "marimba",
+    "wig",
+    "menu",
+    "web site",
+    "palace",
+    "mosque",
+    "dam",
+    "bell cote",
+    "wooden spoon",
+    "pajama",
+    "window screen",
+    "mousetrap",
+    "alp",
+)
+
+
 def _now() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -97,6 +119,7 @@ class Database:
         config.DATA_DIR.mkdir(parents=True, exist_ok=True)
         config.IMAGES_DIR.mkdir(parents=True, exist_ok=True)
         config.THUMBS_DIR.mkdir(parents=True, exist_ok=True)
+        config.STICKERS_DIR.mkdir(parents=True, exist_ok=True)
         self.conn = await aiosqlite.connect(str(config.DB_PATH))
         self.conn.row_factory = aiosqlite.Row
         await self.conn.execute("PRAGMA journal_mode=WAL")
@@ -104,8 +127,22 @@ class Database:
         await self.conn.execute("PRAGMA foreign_keys=ON")
         await self.conn.executescript(SCHEMA)
         await self.conn.commit()
+        await self._migrate()
         await self._seed_words()
+        await self._cleanup_legacy_words()
         await self._load_words()
+
+    async def _migrate(self) -> None:
+        """旧库迁移：为 journal 补 image_url 列；清理旧 MobileNetV3 的失效识别缓存。"""
+        conn = self._require()
+        columns = {str(r["name"]) for r in await conn.execute_fetchall("PRAGMA table_info(journal)")}
+        if "image_url" not in columns:
+            await conn.execute("ALTER TABLE journal ADD COLUMN image_url TEXT NOT NULL DEFAULT ''")
+        # 旧版 ImageNet 分类缓存（无贴纸 / 旧标签语义）不再复用；示例场景缓存保留
+        await conn.execute(
+            "DELETE FROM recognitions WHERE demo = 0 AND provider = 'local-classify'"
+        )
+        await conn.commit()
 
     async def close(self) -> None:
         if self.conn is not None:
@@ -119,7 +156,7 @@ class Database:
 
     async def _seed_words(self) -> None:
         rows: list[tuple[str, str, str, str, str, str]] = []
-        for path in (config.WORDS_SEED, config.COCO_WORDS_SEED):
+        for path in (config.WORDS_SEED, config.COCO_WORDS_SEED, config.COMMON_WORDS_SEED):
             if not path.exists():
                 continue
             seed = json.loads(path.read_text(encoding="utf-8"))
@@ -144,6 +181,17 @@ class Database:
             rows,
         )
         await conn.execute("INSERT INTO words_fts(words_fts) VALUES('rebuild')")
+        await conn.commit()
+
+    async def _cleanup_legacy_words(self) -> None:
+        """删除旧 ImageNet 冷词（未被手账引用、也不在 400 常用词表中的那些）。"""
+        conn = self._require()
+        marks = ",".join("?" for _ in LEGACY_IMAGENET_WORDS)
+        await conn.execute(
+            f"""DELETE FROM words WHERE word IN ({marks})
+                AND word NOT IN (SELECT DISTINCT lower(word) FROM journal)""",
+            LEGACY_IMAGENET_WORDS,
+        )
         await conn.commit()
 
     async def _load_words(self) -> None:
@@ -307,7 +355,7 @@ class Database:
         SELECT j.id, j.word, COALESCE(w.ipa, '') AS ipa, COALESCE(w.meaning, '') AS meaning,
                COALESCE(w.pos, '') AS pos, COALESCE(w.example, '') AS example,
                COALESCE(w.category, 'object') AS category,
-               j.note, j.collection, j.color, j.rotation, j.pos_x, j.pos_y,
+               j.image_url, j.note, j.collection, j.color, j.rotation, j.pos_x, j.pos_y,
                j.created_at, j.updated_at
         FROM journal j LEFT JOIN words w ON w.word = j.word COLLATE NOCASE
     """
@@ -352,11 +400,12 @@ class Database:
         now = _now()
         word = str(payload["word"]).strip().lower()
         cur = await conn.execute(
-            """INSERT INTO journal (word, note, collection, color, rotation, pos_x, pos_y,
+            """INSERT INTO journal (word, image_url, note, collection, color, rotation, pos_x, pos_y,
                                     created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 word,
+                str(payload.get("image_url", ""))[:300],
                 str(payload.get("note", ""))[:500],
                 (str(payload.get("collection", "默认")).strip() or "默认")[:32],
                 str(payload.get("color", "butter"))[:16],
@@ -376,13 +425,15 @@ class Database:
 
     async def journal_update(self, item_id: int, fields: dict[str, Any]) -> Optional[dict[str, Any]]:
         conn = self._require()
-        allowed = {"note", "collection", "color", "rotation", "pos_x", "pos_y"}
+        allowed = {"image_url", "note", "collection", "color", "rotation", "pos_x", "pos_y"}
         sets = []
         params: list[Any] = []
         for k, v in fields.items():
             if k not in allowed or v is None:
                 continue
-            if k == "note":
+            if k == "image_url":
+                v = str(v).strip()[:300]
+            elif k == "note":
                 v = str(v)[:500]
             elif k == "collection":
                 v = (str(v).strip() or "默认")[:32]
