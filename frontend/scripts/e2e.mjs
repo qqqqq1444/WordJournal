@@ -14,7 +14,7 @@ const BASE = process.env.WJ_BASE || 'http://127.0.0.1:8011'
 const EDGE = process.env.WJ_EDGE || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'
 const BUS = path.resolve(__dirname, '..', '..', 'backend', 'tests', 'fixtures', 'bus.jpg')
 
-// 生成纯米白 PNG（不依赖第三方素材或图像库），用于验证低置信度「无法确定」分支
+// 生成纯暗橄榄色 PNG（不依赖第三方素材或图像库），用于验证低置信度「无法确定」分支
 function crc32(buf) {
   let crc = 0xffffffff
   for (let i = 0; i < buf.length; i++) {
@@ -31,7 +31,7 @@ function pngChunk(type, data) {
   crc.writeUInt32BE(crc32(body))
   return Buffer.concat([len, body, crc])
 }
-function makeCreamPng(width = 640, height = 480) {
+function makeLowConfidencePng(width = 640, height = 480) {
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(width, 0)
   ihdr.writeUInt32BE(height, 4)
@@ -39,9 +39,9 @@ function makeCreamPng(width = 640, height = 480) {
   ihdr[9] = 2 // RGB
   const row = Buffer.alloc(1 + width * 3)
   for (let x = 0; x < width; x++) {
-    row[1 + x * 3] = 250
-    row[2 + x * 3] = 248
-    row[3 + x * 3] = 242
+    row[1 + x * 3] = 24
+    row[2 + x * 3] = 24
+    row[3 + x * 3] = 0
   }
   const raw = Buffer.concat(Array.from({ length: height }, () => row))
   return Buffer.concat([
@@ -356,7 +356,7 @@ async function shot(page, name, fullPage = false) {
   await page.unroute('**/api/recognize', errRoute)
   check('desktop: error state rendered', (await page.locator('#sticker-board').innerText()).includes('识别走神了'))
 
-  // 真实照片分类：公交车照片 → 主体贴纸 + 置信度 > 10% 的候选词面板
+  // 真实照片分类：公交车照片 → 主体贴纸 + 置信度 > 1% 的候选词面板
   await page.locator('input[type="file"]').first().setInputFiles(BUS)
   await page.getByText('图片里是什么').first().waitFor({ timeout: 20000 })
   await page.waitForTimeout(1300)
@@ -373,8 +373,9 @@ async function shot(page, name, fullPage = false) {
       classifyText.includes('公交车') &&
       classifyText.includes('本地 CLIP ViT-B/32') &&
       classifyText.includes('400 常用词') &&
-      classifyText.includes('候选词 · 置信度 > 10%') &&
-      candidateTags.length >= 1 &&
+      classifyText.includes('候选词 · 置信度 > 1%') &&
+      classifyText.includes('subway') &&
+      candidateTags.length >= 2 &&
       candidateTags.length <= 5 &&
       stickerPreviewLoaded,
     classifyText.replace(/\s+/g, ' ').slice(0, 160),
@@ -407,9 +408,9 @@ async function shot(page, name, fullPage = false) {
 
   // 低置信度纯色图 → 无法确定（不硬猜，不展示候选）
   await page.locator('input[type="file"]').first().setInputFiles({
-    name: 'cream.png',
+    name: 'lowconf.png',
     mimeType: 'image/png',
-    buffer: makeCreamPng(),
+    buffer: makeLowConfidencePng(),
   })
   await page.getByText('无法确定').first().waitFor({ timeout: 20000 })
   await page.waitForTimeout(1100)
@@ -420,7 +421,7 @@ async function shot(page, name, fullPage = false) {
     'desktop: low confidence shows uncertain',
     uncertainText.includes('无法确定') &&
       uncertainText.includes('最可能的类别') &&
-      /置信度 \d+%（低于 10% 阈值）/.test(uncertainText) &&
+      /置信度 \d+(?:\.\d+)?%（未超过 1% 阈值）/.test(uncertainText) &&
       !/#\d/.test(uncertainText) &&
       uncertainStickers === 0,
     uncertainText.replace(/\s+/g, ' ').slice(0, 160),
@@ -532,7 +533,8 @@ async function shot(page, name, fullPage = false) {
     mClassify.includes('bus') &&
       mClassify.includes('公交车') &&
       mClassify.includes('本地 CLIP ViT-B/32') &&
-      mTags.length >= 1 &&
+      mClassify.includes('候选词 · 置信度 > 1%') &&
+      mTags.length >= 2 &&
       mTags.length <= 5,
     mClassify.replace(/\s+/g, ' ').slice(0, 120),
   )

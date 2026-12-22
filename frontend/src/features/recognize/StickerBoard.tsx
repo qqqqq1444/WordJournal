@@ -44,8 +44,8 @@ function GhostSticker({ word, rotate, className }: { word: string; rotate: numbe
   )
 }
 
-/** 前端只展示置信度 > 10% 的候选（与后端阈值一致，双保险过滤），最多 5 个。 */
-const MIN_CONFIDENCE = 0.1
+/** 前端只展示置信度 > 1% 的候选（与后端默认阈值一致，双保险过滤），最多 5 个。 */
+const MIN_CONFIDENCE = 0.01
 const MAX_PREDICTIONS = 5
 
 /** 把分类候选转为可收藏/发音的 WordItem，用于点击打开词卡；Top-1 复用后端词表元数据。 */
@@ -92,7 +92,7 @@ function clamp01(v: number) {
   return Math.min(1, Math.max(0, v))
 }
 
-/** 图像分类面板：主体贴纸预览 + 只列出置信度 > 10% 的最多 5 个候选与中文释义；低置信度显示「无法确定」。 */
+/** 图像分类面板：主体贴纸预览 + 只列出置信度 > 1% 的最多 5 个候选与中文释义；低置信度显示「无法确定」。 */
 function ClassifyPanel({
   predictions,
   uncertain,
@@ -124,7 +124,7 @@ function ClassifyPanel({
           <DoodleEmpty className="w-44 sm:w-48 -rotate-3" />
           <h3 className="mt-2 text-lg font-extrabold tracking-wide text-ink">无法确定</h3>
           <p className="mt-1.5 max-w-xs text-sm leading-relaxed text-ink-soft">
-            置信度太低（最可能的类别也没超过 10%），模型不敢断言画面里是什么。换一张主体更清晰、主体更大的照片再试。
+            置信度太低（最可能的类别也没超过 1%），模型不敢断言画面里是什么。换一张主体更清晰、主体更大的照片再试。
           </p>
           {reference ? (
             <div className="mt-5 w-full max-w-xs rounded-2xl border border-ink/8 bg-white/80 p-4 text-left">
@@ -142,7 +142,7 @@ function ClassifyPanel({
               </div>
               <ConfidenceBar confidence={reference.confidence} className="mt-2" />
               <p className="mt-1 text-[11px] font-semibold text-ink-soft">
-                置信度 {formatPct(reference.confidence)}（低于 10% 阈值）
+                置信度 {formatPct(reference.confidence)}（未超过 1% 阈值）
               </p>
             </div>
           ) : null}
@@ -175,7 +175,7 @@ function ClassifyPanel({
           <div className="mb-3 flex flex-wrap items-end justify-between gap-x-2 gap-y-1 px-1">
             <h3 className="text-[19px] font-extrabold leading-tight tracking-wide text-ink">
               图片里是什么{' '}
-              <span className="text-[13px] font-bold text-ink-soft">(候选词 · 置信度 &gt; 10%)</span>
+              <span className="text-[13px] font-bold text-ink-soft">(候选词 · 置信度 &gt; 1%)</span>
             </h3>
             <p className="text-[11px] font-semibold text-ink-soft">
               最高置信度 {formatPct(top?.confidence ?? 0)} · 本地 CLIP ViT-B/32 · 400 常用词
@@ -231,11 +231,11 @@ function ClassifyPanel({
           </div>
           {shown.length === 0 ? (
             <p className="rounded-2xl border border-ink/8 bg-white/70 px-4 py-3 text-sm font-semibold text-ink-soft">
-              没有超过 10% 置信度的候选词，换一张主体更清晰的照片试试。
+              没有超过 1% 置信度的候选词，换一张主体更清晰的照片试试。
             </p>
           ) : null}
           <p className="mt-3 text-[11px] font-semibold leading-relaxed text-ink-soft">
-            点击类别查看词卡并收藏，主体贴纸会一起贴进手账本；只展示置信度大于 10% 的候选（最多 5 个），由本地 CLIP 模型零样本匹配 400 个常用词，仅供参考。
+            点击类别查看词卡并收藏，主体贴纸会一起贴进手账本；只展示置信度大于 1% 的候选（最多 5 个），由本地 CLIP 模型零样本匹配 400 个常用词，仅供参考。
           </p>
         </div>
       )}
@@ -244,7 +244,8 @@ function ClassifyPanel({
 }
 
 function formatPct(confidence: number) {
-  return `${Math.round(clamp01(confidence) * 100)}%`
+  const pct = clamp01(confidence) * 100
+  return `${pct < 1 ? pct.toFixed(1) : Math.round(pct)}%`
 }
 
 export function StickerBoard({ savedWords }: { savedWords: Set<string> }) {

@@ -63,7 +63,7 @@ e2e.bat           # 可选但推荐：Playwright E2E（37 项断言 + 23 张桌�
 
 - 保持 `providers/`（模型适配）→ `services/`（识别/图像/贴纸/哈希）→ `routers/`（HTTP）的分层，不把推理逻辑写进路由。
 - 所有真实图片识别默认走本地 Provider（`local-clip`）；不要把远程识别 API 设为默认，也不要在模型缺失或失败时回退成固定演示词。
-- 分类结果只展示置信度严格大于 `WJ_CLASSIFY_THRESHOLD`（默认 `0.1`）的候选，最多 5 个；Top-1 小于等于阈值必须返回 `uncertain: true`，由前端展示「无法确定」，不要为了“看起来准确”而降低默认阈值或硬猜。
+- 分类结果只展示置信度严格大于 `WJ_CLASSIFY_THRESHOLD`（默认 `0.01`）的候选，最多 5 个；Top-1 小于等于阈值必须返回 `uncertain: true`，由前端展示「无法确定」，不要为了“看起来准确”而降低默认阈值或硬猜。
 - 零样本分类不返回伪造的检测框（`bbox` 固定为整图 `[0,0,1,1]`）；分类结果通过 U²-Netp 生成主体贴纸（失败或无主体时回退整图圆角贴纸），并将贴纸 URL 同步写入 `sticker_url`、`words[0].crop_url` 与每个候选的 `crop_url`；手账 `image_url` 只允许空或本站 `/media/` 下的相对路径。
 - 改动缓存逻辑时保证 `label` / `predictions` / `uncertain` / `sticker_url` 命中缓存后能正确恢复；缓存恢复时按当前阈值重新过滤候选并重算 `uncertain`，旧的 `local-classify` 非示例缓存不迁移。
 - 手账展示顺序由 `journal.sort_order` 决定（`ORDER BY sort_order DESC, id DESC`）：新收藏取 `MAX(sort_order)+1`，`PATCH /api/journal/{id}` 不开放 `sort_order`，只通过 `POST /api/journal/swap` 原子交换；手账分页使用偏移量游标（`cursor` 为 offset，`next_cursor = offset + limit`），改动排序或分页逻辑时同步更新分页、交换与旧库迁移测试。

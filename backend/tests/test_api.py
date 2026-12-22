@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import math
 from pathlib import Path
 
 import pytest
@@ -40,27 +39,24 @@ def _reencode(data: bytes, size: tuple[int, int] = (800, 600), quality: int = 72
         return buf.getvalue()
 
 
-def _waves_jpeg() -> bytes:
-    """确定性波浪渐变图：无明确主体，CLIP 最高置信度 ≤ 0.1，用于验证低置信度「无法确定」分支。"""
+def _low_confidence_gradient_png() -> bytes:
+    """确定性暗橄榄横向微渐变图：无明确主体，CLIP Top-1 ≈ 0.0095 ≤ 0.01，用于验证低置信度「无法确定」分支。"""
     width, height = 640, 480
     img = Image.new("RGB", (width, height))
     px = img.load()
     for y in range(height):
         for x in range(width):
-            px[x, y] = (
-                int(128 + 100 * math.sin(x / 55.0) * math.cos(y / 70.0)),
-                int(128 + 100 * math.sin((x + y) / 65.0)),
-                int(128 + 100 * math.cos((x - y) / 80.0)),
-            )
+            v = 22 + 4 * x // (width - 1)
+            px[x, y] = (v, v, 0)
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=82)
+    img.save(buf, format="PNG")
     return buf.getvalue()
 
 
 def _blank_jpeg() -> bytes:
-    """纯米白图：没有明显主体，U²-Netp 回退整图圆角贴纸；CLIP 置信度 ≤ 0.1。"""
+    """纯暗橄榄色图：没有明显主体，U²-Netp 回退整图圆角贴纸；CLIP Top-1 ≈ 0.0094 ≤ 0.01。"""
     buf = io.BytesIO()
-    Image.new("RGB", (640, 480), (250, 248, 242)).save(buf, format="JPEG", quality=80)
+    Image.new("RGB", (640, 480), (24, 24, 0)).save(buf, format="JPEG", quality=80)
     return buf.getvalue()
 
 
@@ -71,7 +67,7 @@ def _bus_bytes() -> bytes:
 def test_health_and_demos(client):
     h = client.get("/api/health").json()
     assert h["ok"] is True
-    assert h["version"] == "0.3.0"
+    assert h["version"] == "0.3.1"
     assert h["provider"] == "local-clip"
     assert h["mock"] is False
     assert h["model"] == "clip-vision-q4.onnx"
@@ -412,7 +408,7 @@ def test_journal_migration_backfills_sort_order(tmp_path, monkeypatch):
 
 
 def test_clip_classify_candidates_and_sticker(client):
-    """CLIP 本地零样本：公交车照片识别为 bus，只返回 > 0.1 的候选（最多 5 个），并生成主体贴纸。"""
+    """CLIP 本地零样本：公交车照片识别为 bus，只返回 > 0.01 的候选（最多 5 个），并生成主体贴纸。"""
     bus = _bus_bytes()
     a = client.post("/api/recognize", files={"file": ("bus.jpg", bus, "image/jpeg")}).json()
     assert a["provider"] == "local-clip"
@@ -430,13 +426,13 @@ def test_clip_classify_candidates_and_sticker(client):
     assert a["words"][0]["bbox"] == [0.0, 0.0, 1.0, 1.0]
 
     predictions = a["predictions"]
-    assert 1 <= len(predictions) <= 5
+    assert 2 <= len(predictions) <= 5  # 默认阈值降到 0.01 后不再只剩 Top-1
     assert predictions == a["words"][0]["predictions"]
     assert predictions[0]["label"] == "bus" and predictions[0]["cn"] == "公交车"
-    # 只展示置信度 > 0.1 的候选，置信度降序，每项带贴纸 crop_url
+    # 只展示置信度 > 0.01 的候选，置信度降序，每项带贴纸 crop_url
     confs = [p["confidence"] for p in predictions]
     assert confs == sorted(confs, reverse=True)
-    assert all(c > 0.1 for c in confs), confs
+    assert all(c > 0.01 for c in confs), confs
     for p in predictions:
         assert set(["id", "label", "cn", "confidence", "crop_url"]).issubset(p.keys())
         assert p["cn"], p["label"]
@@ -468,18 +464,18 @@ def test_clip_classify_candidates_and_sticker(client):
 
 
 def test_clip_uncertain_has_sticker_and_can_save(client):
-    """抽象波浪图：Top-1 ≤ 0.1 → uncertain=True、候选全被过滤；贴纸仍生成，Top-1 在 400 词表内可收藏。"""
+    """低置信度暗色渐变图：Top-1 ≈ 0.0095 ≤ 0.01 → uncertain=True、候选全被过滤；贴纸仍生成，Top-1 在 400 词表内可收藏。"""
     from app.db import db
 
-    raw = _waves_jpeg()
-    res = client.post("/api/recognize", files={"file": ("waves.jpg", raw, "image/jpeg")}).json()
+    raw = _low_confidence_gradient_png()
+    res = client.post("/api/recognize", files={"file": ("lowconf.png", raw, "image/png")}).json()
     assert res["provider"] == "local-clip"
     assert res["demo"] is False and res["fallback"] is False and res["cached"] is False
     assert res["uncertain"] is True
     assert len(res["words"]) == 1
     assert res["words"][0]["meaning"]
-    assert res["words"][0]["confidence"] <= 0.1
-    assert res["predictions"] == []  # 没有 > 0.1 的候选
+    assert res["words"][0]["confidence"] <= 0.01
+    assert res["predictions"] == []  # 没有 > 0.01 的候选
     assert res["words"][0]["predictions"] == []
     assert res["label"] == res["words"][0]["word"]
 
@@ -559,11 +555,16 @@ def test_classify_threshold_filters_and_cache_refilter(client, monkeypatch):
         {"id": 3, "label": "w3", "cn": "", "confidence": 0.2001},
     ]
     assert recognition_service._filter_predictions([{"confidence": 0.1}], 0.1) == []
+    assert recognition_service._filter_predictions([{"confidence": 0.01}], 0.01) == []
+    assert recognition_service._filter_predictions([{"confidence": 0.0101}], 0.01) == [
+        {"confidence": 0.0101}
+    ]
 
     # 缓存恢复按当前阈值重算 uncertain 与候选（调高阈值 → 全部过滤；恢复后 → 回到原候选）
     bus = _bus_bytes()
     base = client.post("/api/recognize", files={"file": ("bus.jpg", bus, "image/jpeg")}).json()
     assert base["uncertain"] is False and base["predictions"]
+    assert len(base["predictions"]) >= 2  # 默认 0.01 阈值下不只保留 Top-1
 
     monkeypatch.setattr(config, "CLASSIFY_THRESHOLD", 0.8)
     strict = client.post("/api/recognize", files={"file": ("bus.jpg", bus, "image/jpeg")}).json()
@@ -573,11 +574,12 @@ def test_classify_threshold_filters_and_cache_refilter(client, monkeypatch):
     assert strict["sticker_url"] == base["sticker_url"]
     assert strict["words"][0]["crop_url"] == base["sticker_url"]
 
-    monkeypatch.setattr(config, "CLASSIFY_THRESHOLD", 0.1)
+    monkeypatch.setattr(config, "CLASSIFY_THRESHOLD", 0.01)
     relaxed = client.post("/api/recognize", files={"file": ("bus.jpg", bus, "image/jpeg")}).json()
     assert relaxed["cached"] is True
     assert relaxed["uncertain"] is False
     assert relaxed["predictions"] == base["predictions"]
+    assert len(relaxed["predictions"]) >= 2
 
 
 def test_provider_failure_returns_empty_not_fake_words(client):
@@ -614,7 +616,7 @@ def test_provider_failure_returns_empty_not_fake_words(client):
 
 
 def test_blank_image_classification_uncertain_and_whole_sticker(client):
-    """纯色图：CLIP 置信度 ≤ 0.1 → 无法确定；U²-Netp 找不到主体 → 回退整图圆角贴纸。"""
+    """纯暗橄榄色图：CLIP 置信度 ≈ 0.0094 ≤ 0.01 → 无法确定；U²-Netp 找不到主体 → 回退整图圆角贴纸。"""
     raw = _blank_jpeg()
     res = client.post("/api/recognize", files={"file": ("blank.jpg", raw, "image/jpeg")}).json()
     assert res["provider"] == "local-clip"

@@ -11,7 +11,7 @@
 - 预处理参考同模型仓库 preprocessor_config.json（CLIPFeatureExtractor）。
 
 零样本闭集分类：只回答“整张图最像词表里的哪个词”，不定位物体位置；Top-5 候选在
-services/recognition.py 中按 WJ_CLASSIFY_THRESHOLD（默认 0.1）过滤、Top-1 低于阈值由上层
+services/recognition.py 中按 WJ_CLASSIFY_THRESHOLD（默认 0.01）过滤、Top-1 不高于阈值由上层
 标记 uncertain，前端显示「无法确定」，不硬猜。主体抠图贴纸由 services/stickers.py 负责。
 """
 from __future__ import annotations

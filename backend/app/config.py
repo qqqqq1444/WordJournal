@@ -43,7 +43,7 @@ STICKERS_DIR = DATA_DIR / "stickers"
 FRONTEND_DIST = (ROOT.parent / "frontend" / "dist").resolve()
 
 APP_NAME = "WordJournal"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
 # 上传与图像
 MAX_UPLOAD_BYTES = int(os.environ.get("WJ_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))
@@ -75,8 +75,8 @@ CLIP_VOCAB_PATH = Path(
 U2NET_MODEL_PATH = Path(
     os.environ.get("WJ_U2NET_MODEL", str(MODELS_DIR / "u2netp.onnx"))
 ).resolve()
-# Top-1 置信度低于此阈值视为“不确定”，前端显示「无法确定」；前端只展示 > 阈值的候选
-CLASSIFY_THRESHOLD = float(os.environ.get("WJ_CLASSIFY_THRESHOLD", "0.1"))
+# Top-1 置信度 <= 此阈值视为“不确定”，前端显示「无法确定」；候选只展示 > 阈值的最多 5 个
+CLASSIFY_THRESHOLD = float(os.environ.get("WJ_CLASSIFY_THRESHOLD", "0.01"))
 
 CORS_ORIGINS = [
     "http://localhost:5173",
