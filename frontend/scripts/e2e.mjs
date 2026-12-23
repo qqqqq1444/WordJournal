@@ -179,32 +179,102 @@ async function shot(page, name, fullPage = false) {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(500)
 
-  // 手账抽屉：5 张带图贴纸卡片（示例场景按 bbox 裁剪的实拍贴纸）
+  // 手账抽屉：默认展示拼贴「手账页」（5 条 → 2 页：4 + 1），可导出 PNG
+  const drawer = page.locator('section[aria-label="我的手账本"]')
   await page.getByRole('button', { name: '展开手账本' }).click()
-  await page.waitForTimeout(1200)
+  await drawer.locator('[data-journal-sheet]').first().waitFor({ timeout: 6000 })
+  await page.waitForTimeout(1400)
+  const leftoverToast = page.getByRole('button', { name: '关闭提示' })
+  if (await leftoverToast.count()) {
+    await leftoverToast.first().click()
+    await page.waitForTimeout(350)
+  }
   await shot(page, 'desktop-07-journal.png')
-  const panelText = await page.locator('section[aria-label="我的手账本"]').innerText()
+  const panelText = await drawer.innerText()
   check('desktop: journal total 5', panelText.includes('共 5 条手账贴纸'), panelText.slice(0, 120))
-  const journalStickerImgs = await page.locator('section[aria-label="我的手账本"] img').evaluateAll(
+  const sheetCount = await drawer.locator('[data-journal-sheet]').count()
+  const sheetStickerCount = await drawer.locator('[data-journal-sheet] button[aria-label*="点击查看词卡"]').count()
+  check(
+    'desktop: collage pages rendered',
+    sheetCount === 2 &&
+      sheetStickerCount === 5 &&
+      panelText.includes('手账页') &&
+      panelText.includes('点击贴纸看单词') &&
+      panelText.includes('Word Notes') &&
+      panelText.includes('PAGE 01 / 02'),
+    `sheets=${sheetCount} stickers=${sheetStickerCount}`,
+  )
+  const journalStickerImgs = await drawer.locator('[data-journal-sheet] img').evaluateAll(
     (imgs) => imgs.map((el) => ({ alt: el.alt, ok: el.complete && el.naturalWidth > 0 })),
   )
   check(
-    'desktop: journal cards show sticker images',
-    journalStickerImgs.length >= 5 && journalStickerImgs.every((im) => im.ok),
+    'desktop: journal collage shows sticker images',
+    journalStickerImgs.length === 5 && journalStickerImgs.every((im) => im.ok),
     JSON.stringify(journalStickerImgs),
   )
 
+  // 点击拼贴页贴纸 → 打开词卡（复用词卡弹窗）
+  const collagePlant = drawer.locator('[data-journal-sheet] button[aria-label^="plant，"]').first()
+  await collagePlant.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(250)
+  await collagePlant.click()
+  await page.locator('[role="dialog"]').waitFor({ timeout: 5000 })
+  await page.waitForTimeout(600)
+  const collageDialogLabel = await page.locator('[role="dialog"]').getAttribute('aria-label')
+  await shot(page, 'desktop-15-journal-wordcard.png')
+  check('desktop: collage sticker opens word card', collageDialogLabel === 'plant 词卡', String(collageDialogLabel))
+  await page.getByRole('button', { name: '关闭词卡' }).click()
+  await page.waitForTimeout(500)
+
+  // 导出拼贴手账页为 PNG（1500×2100 = 600×840 @2.5x）
+  const exportBtn = drawer.getByRole('button', { name: '导出第 1 页图片' })
+  await exportBtn.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(250)
+  const [download] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    exportBtn.click(),
+  ])
+  const exportPath = path.join(OUT, 'desktop-17-journal-export.png')
+  await download.saveAs(exportPath)
+  const exportedPng = fs.readFileSync(exportPath)
+  await page.getByText('已导出第 1 页 PNG').waitFor({ timeout: 5000 })
+  await page.waitForTimeout(350)
+  check(
+    'desktop: export journal page PNG',
+    download.suggestedFilename() === 'wordjournal-page-01.png' &&
+      exportedPng.length > 100_000 &&
+      exportedPng.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) &&
+      exportedPng.readUInt32BE(16) === 1500 &&
+      exportedPng.readUInt32BE(20) === 2100,
+    `${download.suggestedFilename()} ${exportedPng.readUInt32BE(16)}x${exportedPng.readUInt32BE(20)} ${exportedPng.length}B`,
+  )
+  const exportToastClose = page.getByRole('button', { name: '关闭提示' })
+  if (await exportToastClose.count()) {
+    await exportToastClose.first().click()
+    await page.waitForTimeout(350)
+  }
+
+  // 切到「卡片」视图：保留拖动交换 / 键盘交换 / 删除 / 分页等既有能力
+  await drawer.getByRole('button', { name: '卡片', exact: true }).click()
+  await drawer.locator('[data-journal-id]').first().waitFor({ timeout: 6000 })
+  await page.waitForTimeout(900)
+  await shot(page, 'desktop-16-journal-cards.png')
+  const cardsPanelText = await drawer.innerText()
+  check(
+    'desktop: switch to cards view keeps drag hint',
+    cardsPanelText.includes('拖动卡片交换位置') && cardsPanelText.includes('每页 12 条'),
+    cardsPanelText.replace(/\s+/g, ' ').slice(0, 140),
+  )
+
   // 手账卡片拖动交换：拖第一张（plant）到第二张（glasses）上 → 交换、Toast、刷新后保持
-  const drawer = page.locator('section[aria-label="我的手账本"]')
   const cardSel = '[data-journal-id]'
   const readCardIds = () => drawer.locator(cardSel).evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-journal-id'))))
   const journalBefore = await fetchJournalItems()
   const idsBefore = await readCardIds()
   check(
-    'desktop: journal initial order + drag hint',
+    'desktop: journal initial order',
     journalBefore.map((it) => it.word).join(',') === 'plant,glasses,notebook,coffee,laptop' &&
-      JSON.stringify(idsBefore) === JSON.stringify(journalBefore.map((it) => it.id)) &&
-      panelText.includes('拖动卡片交换位置'),
+      JSON.stringify(idsBefore) === JSON.stringify(journalBefore.map((it) => it.id)),
     `${journalBefore.map((it) => it.word).join(',')} / ${JSON.stringify(idsBefore)}`,
   )
   const card0 = drawer.locator(cardSel).nth(0)
@@ -441,6 +511,18 @@ async function shot(page, name, fullPage = false) {
     (await busStickerImg.count()) === 1 &&
     (await busStickerImg.evaluate((el) => el.complete && el.naturalWidth > 0))
   check('desktop: classified sticker image loaded in journal', busStickerLoaded)
+  await page.locator('section[aria-label="我的手账本"]').getByRole('button', { name: '手账页', exact: true }).click()
+  await page.locator('section[aria-label="我的手账本"] [data-journal-sheet]').first().waitFor({ timeout: 6000 })
+  await page.waitForTimeout(900)
+  const busCollageImg = page.locator('section[aria-label="我的手账本"] [data-journal-sheet] img[alt="bus 贴纸"]').first()
+  const busCollageLoaded =
+    (await busCollageImg.count()) === 1 &&
+    (await busCollageImg.evaluate((el) => el.complete && el.naturalWidth > 0))
+  check(
+    'desktop: classified sticker rendered in collage page',
+    busCollageLoaded &&
+      (await page.locator('section[aria-label="我的手账本"] [data-journal-sheet]').count()) === 2,
+  )
   await page.getByRole('button', { name: '收起手账本' }).click()
   await page.waitForTimeout(500)
 
@@ -539,22 +621,51 @@ async function shot(page, name, fullPage = false) {
     mClassify.replace(/\s+/g, ' ').slice(0, 120),
   )
 
-  // 底部导航：手账 → 统计
+  // 底部导航：手账 → 拼贴手账页（默认视图）
   await page.getByRole('navigation').getByRole('button', { name: /手账/ }).click()
-  await page.locator('section[aria-label="我的手账本"]').waitFor()
-  await page.waitForTimeout(1000)
+  const mDrawer = page.locator('section[aria-label="我的手账本"]')
+  await mDrawer.locator('[data-journal-sheet]').first().waitFor({ timeout: 6000 })
+  await page.waitForTimeout(1400)
+  const mToastClose = page.getByRole('button', { name: '关闭提示' })
+  if (await mToastClose.count()) {
+    await mToastClose.first().click()
+    await page.waitForTimeout(350)
+  }
   await shot(page, 'mobile-05-journal.png')
-  const mPanel = await page.locator('section[aria-label="我的手账本"]').innerText()
+  const mPanel = await mDrawer.innerText()
   check('mobile: journal shows saved items', mPanel.includes('共 6 条手账贴纸'), mPanel.slice(0, 80))
-  const mMobileSticker = await page
-    .locator('section[aria-label="我的手账本"] img[alt="bus 贴纸"]')
+  const mMobileSheets = await mDrawer.locator('[data-journal-sheet]').count()
+  const mMobileStickers = await mDrawer.locator('[data-journal-sheet] button[aria-label*="点击查看词卡"]').count()
+  check(
+    'mobile: collage pages rendered',
+    mMobileSheets === 2 && mMobileStickers === 6,
+    `sheets=${mMobileSheets} stickers=${mMobileStickers}`,
+  )
+  const mMobileSticker = await mDrawer
+    .locator('[data-journal-sheet] img[alt="bus 贴纸"]')
     .first()
     .evaluate((el) => el.complete && el.naturalWidth > 0)
     .catch(() => false)
   check('mobile: journal shows sticker image', Boolean(mMobileSticker))
 
+  // 移动端点击拼贴贴纸 → 底部词卡
+  const mPlantCollage = mDrawer.locator('[data-journal-sheet] button[aria-label^="plant，"]').first()
+  await mPlantCollage.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(300)
+  await mPlantCollage.click()
+  await page.locator('[role="dialog"]').waitFor({ timeout: 5000 })
+  await page.waitForTimeout(600)
+  const mMobileDialog = await page.locator('[role="dialog"]').getAttribute('aria-label')
+  check('mobile: collage sticker opens word card', mMobileDialog === 'plant 词卡', String(mMobileDialog))
+  await page.getByRole('button', { name: '关闭词卡' }).click()
+  await page.waitForTimeout(500)
+
+  // 切到「卡片」视图做触屏拖拽交换
+  await mDrawer.getByRole('button', { name: '卡片', exact: true }).click()
+  await mDrawer.locator('[data-journal-id]').first().waitFor({ timeout: 6000 })
+  await page.waitForTimeout(600)
+
   // 触屏：拖第一张卡片左上角握把 → 松手到第二张卡片上交换（不触发滚动/词卡）
-  const mDrawer = page.locator('section[aria-label="我的手账本"]')
   const mCards = mDrawer.locator('[data-journal-id]')
   const mBefore = await fetchJournalItems()
   const mIdsBefore = await mCards.evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-journal-id'))))

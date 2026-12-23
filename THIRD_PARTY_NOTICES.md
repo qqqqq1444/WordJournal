@@ -66,7 +66,7 @@
 | onnxruntime | MIT |
 | pytest / pytest-asyncio（测试） | MIT / Apache-2.0 |
 
-**前端**（`frontend/package-lock.json`，由 npm 安装）：React、React DOM、TanStack Query、TanStack Virtual、Zustand、clsx、Framer Motion、Vite、Tailwind CSS、oxlint、Playwright（`playwright-core`）等为 MIT；lucide-react 为 ISC；TypeScript 为 Apache-2.0。具体版本与完整依赖树见 lockfile，各包许可证以其仓库为准。
+**前端**（`frontend/package-lock.json`，由 npm 安装）：React、React DOM、TanStack Query、TanStack Virtual、Zustand、clsx、Framer Motion、Vite、Tailwind CSS、oxlint、Playwright（`playwright-core`）等为 MIT；lucide-react 为 ISC；TypeScript 为 Apache-2.0。其中 `html-to-image`（`^2.3.2`，MIT，Copyright (c) 2017-2026 W.Y.）用于点击「导出图片」时在浏览器本地生成 PNG 手账页，不随仓库分发源码。具体版本与完整依赖树见 lockfile，各包许可证以其仓库为准。
 
 ## 6. 已移除的旧资源
 

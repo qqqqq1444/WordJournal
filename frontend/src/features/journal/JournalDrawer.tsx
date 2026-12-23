@@ -7,9 +7,12 @@ import {
   ChevronUp,
   GripHorizontal,
   GripVertical,
+  LayoutGrid,
   LoaderCircle,
+  NotebookTabs,
   RefreshCw,
   Search,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
@@ -24,8 +27,20 @@ import type { JournalItem, JournalPage, WordItem } from '../../lib/types'
 import { cn, formatTime, rotationFor } from '../../lib/utils'
 import { useAppStore } from '../../store/useAppStore'
 import { StatsPanel } from '../stats/StatsPanel'
+import { JournalPageCard, SHEET_ITEMS_PER_PAGE } from './JournalPages'
 
 const DRAG_THRESHOLD = 6
+const JOURNAL_VIEW_KEY = 'wj_journal_view'
+
+type JournalView = 'pages' | 'cards'
+
+function loadJournalView(): JournalView {
+  try {
+    return localStorage.getItem(JOURNAL_VIEW_KEY) === 'cards' ? 'cards' : 'pages'
+  } catch {
+    return 'pages'
+  }
+}
 
 type DragState = {
   item: JournalItem
@@ -248,6 +263,7 @@ function JournalTab({
 }) {
   const [q, setQ] = useState('')
   const [collection, setCollection] = useState('')
+  const [view, setView] = useState<JournalView>(loadJournalView)
   const debouncedQ = useDebouncedValue(q, 250)
   const qc = useQueryClient()
   const reduceMotion = useReducedMotion() ?? false
@@ -255,7 +271,16 @@ function JournalTab({
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 })
-  }, [debouncedQ, collection, scrollRef])
+  }, [debouncedQ, collection, view, scrollRef])
+
+  const changeView = (next: JournalView) => {
+    setView(next)
+    try {
+      localStorage.setItem(JOURNAL_VIEW_KEY, next)
+    } catch {
+      /* 隐私模式下忽略存储失败 */
+    }
+  }
   const showToast = useAppStore((s) => s.showToast)
   const closeDrawer = useAppStore((s) => s.closeDrawer)
 
@@ -515,29 +540,81 @@ function JournalTab({
     window.addEventListener('blur', onBlur)
   }
 
+  const sheets: JournalItem[][] = []
+  for (let i = 0; i < items.length; i += SHEET_ITEMS_PER_PAGE) {
+    sheets.push(items.slice(i, i + SHEET_ITEMS_PER_PAGE))
+  }
+
+  const loadMoreFooter = (
+    <div className="flex justify-center pt-1">
+      {journalQuery.hasNextPage ? (
+        <button
+          type="button"
+          disabled={journalQuery.isFetchingNextPage}
+          onClick={() => journalQuery.fetchNextPage()}
+          className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white px-5 py-2 text-xs font-bold text-ink shadow-pill transition-colors hover:bg-butter/30 disabled:opacity-60"
+        >
+          {journalQuery.isFetchingNextPage ? <LoaderCircle size={14} className="animate-spin" /> : null}
+          {journalQuery.isFetchingNextPage ? '正在翻页…' : `加载更多（还有 ${Math.max(0, total - items.length)} 条）`}
+        </button>
+      ) : total > 12 ? (
+        <span className="text-[11px] font-semibold text-ink-soft">已经翻到最后一页啦</span>
+      ) : null}
+    </div>
+  )
+
   return (
     <div className="space-y-3.5">
-      <div className="sticky top-0 z-10 -mx-1 flex flex-col gap-2.5 bg-[#FFFDF9]/95 px-1 pb-2 pt-1 backdrop-blur-sm lg:flex-row lg:items-center lg:justify-between">
-        <label className="flex h-11 w-full items-center gap-2 rounded-full border border-ink/10 bg-white px-4 shadow-pill focus-within:border-coral/50 lg:max-w-sm">
-          <Search size={17} className="shrink-0 text-ink-soft" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="搜索单词、笔记或合集…"
-            className="h-full w-full bg-transparent text-sm font-semibold text-ink outline-none placeholder:text-ink-soft/60"
-            aria-label="搜索手账本"
-          />
-          {q ? (
+      <div className="sticky top-0 z-10 -mx-1 flex flex-col gap-2.5 bg-[#FFFDF9]/95 px-1 pb-2 pt-1 backdrop-blur-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex h-11 min-w-[200px] flex-1 items-center gap-2 rounded-full border border-ink/10 bg-white px-4 shadow-pill focus-within:border-coral/50 lg:max-w-sm">
+            <Search size={17} className="shrink-0 text-ink-soft" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="搜索单词、笔记或合集…"
+              className="h-full w-full bg-transparent text-sm font-semibold text-ink outline-none placeholder:text-ink-soft/60"
+              aria-label="搜索手账本"
+            />
+            {q ? (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onClick={() => setQ('')}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-ink/5"
+              >
+                <X size={14} />
+              </button>
+            ) : null}
+          </label>
+
+          <div role="group" aria-label="手账视图" className="flex shrink-0 items-center gap-1 rounded-full bg-paper-2/90 p-1">
             <button
               type="button"
-              aria-label="清空搜索"
-              onClick={() => setQ('')}
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-ink/5"
+              aria-pressed={view === 'pages'}
+              onClick={() => changeView('pages')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-colors',
+                view === 'pages' ? 'bg-ink text-paper shadow-pill' : 'text-ink-soft hover:text-ink',
+              )}
             >
-              <X size={14} />
+              <NotebookTabs size={14} />
+              手账页
             </button>
-          ) : null}
-        </label>
+            <button
+              type="button"
+              aria-pressed={view === 'cards'}
+              onClick={() => changeView('cards')}
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-colors',
+                view === 'cards' ? 'bg-ink text-paper shadow-pill' : 'text-ink-soft hover:text-ink',
+              )}
+            >
+              <LayoutGrid size={14} />
+              卡片
+            </button>
+          </div>
+        </div>
 
         <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
           <button
@@ -571,19 +648,33 @@ function JournalTab({
           {filtering ? `筛选到 ${total} 条` : `共 ${total} 条手账贴纸`}
           {debouncedQ ? ` · 关键词「${debouncedQ}」` : ''}
         </span>
-        <span className="inline-flex items-center gap-1">
-          <GripVertical size={12} aria-hidden="true" />
-          拖动卡片交换位置
-          <span className="hidden md:inline">· 每页 12 条</span>
-        </span>
+        {view === 'pages' ? (
+          <span className="inline-flex items-center gap-1">
+            <Sparkles size={12} aria-hidden="true" />
+            点击贴纸看单词 · 每页 {SHEET_ITEMS_PER_PAGE} 条 · 可导出图片
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1">
+            <GripVertical size={12} aria-hidden="true" />
+            拖动卡片交换位置
+            <span className="hidden md:inline">· 每页 12 条</span>
+          </span>
+        )}
       </div>
 
       {journalQuery.isLoading ? (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className="shimmer h-[160px] rounded-[22px] border border-white" />
-          ))}
-        </div>
+        view === 'pages' ? (
+          <div className="flex flex-col items-center gap-3">
+            <div className="h-9 w-48 rounded-full bg-paper-2/80" />
+            <div className="shimmer aspect-[5/7] w-full max-w-[600px] rounded-[26px] border border-white" />
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="shimmer h-[160px] rounded-[22px] border border-white" />
+            ))}
+          </div>
+        )
       ) : journalQuery.isError ? (
         <div className="flex flex-col items-center gap-3 rounded-2xl border border-coral/20 bg-coral/[0.06] px-4 py-8 text-center">
           <p className="text-sm font-bold text-ink">手账本暂时翻不开</p>
@@ -616,6 +707,19 @@ function JournalTab({
             </button>
           ) : null}
         </div>
+      ) : view === 'pages' ? (
+        <div className="flex flex-col items-center gap-6">
+          {sheets.map((sheetItems, pageIndex) => (
+            <JournalPageCard
+              key={`sheet-${pageIndex}-${sheetItems[0]?.id ?? 'empty'}`}
+              items={sheetItems}
+              pageIndex={pageIndex}
+              totalPages={sheets.length}
+              onOpenWord={openItem}
+            />
+          ))}
+          {loadMoreFooter}
+        </div>
       ) : (
         <>
           <motion.div layout className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
@@ -639,21 +743,7 @@ function JournalTab({
             </AnimatePresence>
           </motion.div>
 
-          <div className="flex justify-center pt-1">
-            {journalQuery.hasNextPage ? (
-              <button
-                type="button"
-                disabled={journalQuery.isFetchingNextPage}
-                onClick={() => journalQuery.fetchNextPage()}
-                className="inline-flex items-center gap-1.5 rounded-full border border-ink/10 bg-white px-5 py-2 text-xs font-bold text-ink shadow-pill transition-colors hover:bg-butter/30 disabled:opacity-60"
-              >
-                {journalQuery.isFetchingNextPage ? <LoaderCircle size={14} className="animate-spin" /> : null}
-                {journalQuery.isFetchingNextPage ? '正在翻页…' : `加载更多（还有 ${Math.max(0, total - items.length)} 条）`}
-              </button>
-            ) : total > 12 ? (
-              <span className="text-[11px] font-semibold text-ink-soft">已经翻到最后一页啦</span>
-            ) : null}
-          </div>
+          {loadMoreFooter}
         </>
       )}
 
@@ -795,7 +885,7 @@ export function JournalDrawer() {
         animate={{ y: drawerOpen ? '0%' : '100%' }}
         transition={reduce ? { duration: 0 } : { type: 'spring', stiffness: 280, damping: 32 }}
         style={{ pointerEvents: drawerOpen ? 'auto' : 'none' }}
-        className="fixed inset-x-0 bottom-0 z-50 flex h-[86vh] flex-col overflow-hidden rounded-t-[32px] border border-ink/10 bg-[#FFFDF9] shadow-[0_-24px_60px_-24px_rgba(61,64,91,0.45)] lg:z-50 lg:h-[min(560px,78vh)] lg:pb-[78px]"
+        className="fixed inset-x-0 bottom-0 z-50 flex h-[86vh] flex-col overflow-hidden rounded-t-[32px] border border-ink/10 bg-[#FFFDF9] shadow-[0_-24px_60px_-24px_rgba(61,64,91,0.45)] lg:z-50 lg:h-[min(740px,86vh)] lg:pb-[78px]"
       >
         <div className="mx-auto mt-2.5 h-1.5 w-11 shrink-0 rounded-full bg-ink/15 lg:hidden" />
 

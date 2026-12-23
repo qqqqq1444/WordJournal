@@ -2,6 +2,31 @@
 
 本项目的显著变更记录在此文件。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.4.0] - 2026-12-23
+
+手账本新增默认「拼贴手账页」视图：把收藏的单词自动排成可点击、可导出 PNG 的竖版拼贴页。
+
+### 新增
+
+- **拼贴手账页视图**（`frontend/src/features/journal/JournalPages.tsx`）：按当前收藏顺序每页最多 4 条自动拼贴；三套纸张模板按页轮换（奶黄 `Word Notes` / 鼠尾草绿 `Daily Words` / 浅粉 `Little Things`），每页含英文标题条、手绘波浪线与星星爱心装饰、和纸胶带、页码徽章、日期范围、合集标签与页脚；1–4 条单词各有专属拼贴摆位（photo 白边实拍卡 / cutout 剪贴便签 / quote 横线摘记卡 / hero 白框主卡），单条页附手账摘记卡。
+- **点击贴纸看单词**：拼贴页上的贴纸按钮复用既有 `WordCard`（`setSelectedWord`），点击即可听发音、看音标 / 释义 / 例句、切换贴纸配色或查看收藏状态。
+- **浏览器本地 PNG 导出**：每页上方独立工具栏显示「手账页 01 / 02」与「导出图片」按钮（位于被捕获的纯视觉页面节点之外）；点击后按需 `import('html-to-image')` 并等待 `<img>` 加载完成，把 600×840 逻辑画布以 2.5x 渲染为 **1500×2100 PNG** 下载为 `wordjournal-page-01.png`；导出中禁用按钮并显示「正在导出…」，成功 Toast「已导出第 N 页 PNG」，失败 Toast「导出图片失败，请稍后重试」。
+- **视图切换**：手账抽屉顶部搜索框旁新增「手账页 / 卡片」分段切换（`role="group" aria-label="手账视图"`），默认「手账页」，选择写入 `localStorage['wj_journal_view']`。
+- 新前端依赖 `html-to-image@^2.3.2`（MIT，Copyright (c) 2017-2026 W.Y.），已登记至 `THIRD_PARTY_NOTICES.md` 与 `README.md`；导出逻辑仅在点击时动态加载，不拖慢首屏。
+- 手账数据完全复用现有 `JournalItem` 字段与接口，无新增后端接口、表结构或迁移。
+
+### 变更
+
+- 手账抽屉桌面端高度由 `min(560px, 78vh)` 调整为 `min(740px, 86vh)`，为竖版拼贴页预览留出空间；移动端仍为 `86vh`。
+- 「卡片」视图完整保留既有能力：拖动 / 触屏握把 / 键盘方向键交换位置、删除与撤销、搜索、合集筛选、每页 12 条偏移游标分页与加载更多；拼贴页参与同一收藏顺序，更多条目可在页底「加载更多」续排后续手账页。
+- 版本号升至 `0.4.0`（`/api/health` 与健康检查测试同步）。
+
+### 测试
+
+- 后端 pytest 17 项通过；前端 oxlint 0 warning，`tsc -b` 与 `vite build` 通过（构建产物新增按需 chunk `es-*.js`，约 290KB / gzip 93KB）。
+- Playwright E2E 44 项断言通过（桌面端 32 项 + 移动端 12 项，0 条 console/page error）：新增拼贴页 2 页 5 张贴纸渲染、贴纸图全部加载、点击贴纸打开 `plant 词卡`、导出 PNG 校验（文件名 `wordjournal-page-01.png`、PNG 签名、1500×2100、体积 > 100KB）、切换卡片视图保留拖动提示、分类收藏 `bus` 贴纸出现在拼贴页，以及移动端拼贴页渲染 / 贴纸图加载 / 点击拼贴贴纸打开底部词卡。
+- 截图更新为 26 张（桌面 17 张 + 移动 9 张）：更新 `desktop-07-journal.png` 与 `mobile-05-journal.png` 为拼贴手账页视图，新增 `desktop-15-journal-wordcard.png`、`desktop-16-journal-cards.png` 与 `desktop-17-journal-export.png`（实际导出的 1500×2100 PNG）；手动冒烟覆盖 5–11 条手账的 1 / 2 / 3 / 4 条尾页版式与全部导出组合。
+
 ## [0.3.1] - 2026-12-22
 
 默认分类置信度阈值从 `0.1` 降到 `0.01`，让更多候选词可见，同时保留「无法确定」兜底。
