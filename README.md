@@ -7,12 +7,12 @@
 
 > 拍一张生活里的照片，看看画面里是什么，把单词收进一本温暖的手账本。
 
-**WordJournal（单词手账）** 是一个本地优先的轻量 Web 应用：上传一张照片，由**本地 CLIP ViT-B/32 零样本模型**在 **400 个日常常用词**中匹配最可能的单词——只显示置信度 **> 1%** 的最多 5 个候选，Top-1 不超过 1% 时明确显示「无法确定」，不硬猜；同时用 **U²-Netp** 把画面主体抠成透明底白边贴纸。点击候选词可以翻开词卡、听浏览器发音，并把**贴纸图和单词一起**收藏进手账本；手账本默认把收藏排成可导出的**拼贴手账页**（每页 4 条、三套纸张模板、点击贴纸看词卡、一键导出 1500×2100 PNG），可开「自由排版」拖动贴纸、用「添加文字」写便签，排版与文字都会进入导出图片；手账卡片还能拖动互换位置，顺序立即保存在本机，刷新或重开都不变。三张内置示例场景图仍会返回 8 个演示单词贴纸，方便零配置体验完整交互。
+**WordJournal（单词手账）** 是一个本地优先的轻量 Web 应用：上传一张照片，由**本地 CLIP ViT-B/32 零样本模型**在 **400 个日常常用词**中匹配最可能的单词——只显示置信度 **> 1%** 的最多 5 个候选，Top-1 不超过 1% 时明确显示「无法确定」，不硬猜；同时用 **U²-Netp** 把画面主体抠成透明底白边贴纸。点击候选词可以翻开词卡、听浏览器发音，并把**贴纸图和单词一起**收藏进手账本；收藏只进入「手账素材 · 已收藏卡池」，不会自动生成长图；在**手账编辑**页勾选想用的卡片放进预览画布后，可自由调整顺序、给卡片写备注、插入独立文字块或空白手写便签，最后**只导出画布里选中的内容**（先预览，再下载可打印长图或直接打印）；原有收藏卡片全部保留在卡池里，收藏管理视图仍可拖动互换位置并在本机持久化。三张内置示例场景图仍会返回 8 个演示单词贴纸，方便零配置体验完整交互。
 
 - 无需 GPU、无需 PyTorch、无需任何识别 API Key；
 - 模型随仓库提供：CLIP 视觉权重约 63.6MB（MIT）+ 预计算文本向量约 0.8MB + U²-Netp 约 4.57MB（Apache-2.0），全部在本地 CPU 推理；图片、手账与缓存留在本机 `backend/data/`；
 - 手账风界面：奶油纸白、暖橘与鼠尾草绿，白边贴纸、柔和投影、错峰弹入，只动画 `transform` / `opacity`；
-- 拼贴手账页：手账抽屉默认展示竖版拼贴页（3 套纸张模板按页轮换），点击贴纸打开词卡，开「自由排版」可拖动贴纸并保存坐标，「添加文字」可写便签，点「导出图片」把排版与文字一起在浏览器本地生成 1500×2100 PNG；可随时切到「卡片」视图做拖动排序；
+- 手账编辑与卡池：收藏只进卡池、不自动拼长图；勾选 / 取消 / 全选后把卡片放进预览画布，支持拖拽或箭头调序、移除与重新添加、卡片备注、独立文字块与空白手写便签；点「预览并导出长图」先预览，再下载 PNG 或浏览器打印，未选中的卡片绝不进入导出；
 - 手账排序：桌面按住卡片拖动 / 触屏拖握把 / 键盘方向键交换卡片位置，`POST /api/journal/swap` 原子互换 `journal.sort_order`，乐观更新失败自动回滚。
 
 ![真实照片分类：主体贴纸、候选词与置信度](docs/screenshots/desktop-11-classify.png)
@@ -50,10 +50,11 @@
 | **示例场景** | 仅 3 张内置图（书桌一角 / 午后咖啡馆 / 公园散步）命中 Mock，返回 8 个演示单词贴纸与 bbox，并标注「示例场景 / 演示数据」；其他任何图片都不会走 Mock 固定词 |
 | **贴纸组件** | 白色厚边、多层柔和阴影、±3° 随机微旋转、胶带与邮票角标；悬停上浮回正、点击回弹；60–90ms 错峰弹入（示例场景） |
 | **词卡** | 大号衬线单词 + 手绘波浪下划线、音标胶囊、词性、中文释义、例句、**浏览器本地发音 + 声波动效**、四套贴纸配色、贴纸图预览、收藏按钮 |
-| **手账本抽屉** | 桌面底部常驻栏 + 向上滑出抽屉（高 `min(740px, 86vh)`）；顶部可在「手账页 / 卡片」视图间切换（选择写入 `localStorage`）；搜索、合集筛选、每页 12 条偏移游标分页、加载更多、删除与**撤销**；移动端底部导航 + 上滑面板 |
-| **拼贴手账页** | 手账默认视图：按当前收藏顺序每页最多 4 条自动拼贴，奶黄 `Word Notes` / 鼠尾草绿 `Daily Words` / 浅粉 `Little Things` 三套纸张模板按页轮换；每页含英文标题条、手绘波浪线、和纸胶带、页码徽章、日期范围、合集标签与页脚；1–4 条单词各有 photo / cutout / quote / hero 拼贴摆位；**点击贴纸打开词卡**（音标、释义、例句、发音、配色、收藏态） |
-| **自由排版与文字便签** | 每页工具栏「自由排版 / 完成排版」切换编辑态：原生 Pointer Events 拖动单词贴纸（按缩放比换算逻辑坐标、限制在画布内、虚线框提示、松手拦截误点），坐标经 `PATCH /api/journal/{id}` 写入 `pos_x` / `pos_y` / `rotation`，失败自动回滚；「添加文字」插入可拖动、可点击编辑、可删除的奶黄便签，按页存到 `localStorage['wj_journal_page_texts_v1']`，刷新后仍在；不新增后端接口或表结构 |
-| **PNG 导出** | 每页上方独立「手账页 01 / 02」工具栏与「导出图片」按钮：按需动态加载 `html-to-image`，等待贴纸图加载完成后在浏览器本地把 600×840 逻辑画布渲染为 2.5x（1500×2100）PNG，下载 `wordjournal-page-01.png`；导出时自动临时退出编辑模式，隐藏虚线框 / 文本域 / 删除按钮，只保留贴纸、文字便签与纸张装饰，完成后恢复编辑态；不经过服务端；导出中禁用按钮并显示「正在导出…」，成功 Toast「已导出第 N 页 PNG」，失败可重试 |
+| **手账本抽屉** | 桌面底部常驻栏 + 向上滑出抽屉（高 `min(740px, 86vh)`）；顶部可在「手账编辑 / 收藏管理」视图间切换（选择写入 `localStorage`）；搜索、合集筛选、每页 12 条偏移游标分页、加载更多、删除与**撤销**；移动端底部导航 + 上滑面板 |
+| **已收藏卡池** | 手账默认视图上半部分展示所有已收藏卡片（进入后自动补齐全部分页），支持多选 / 取消选择 / 全选当前 / 取消选择；卡片显示单词、释义与「待加入 / 已在画布」状态；**点收藏只写入卡池，不生成任何长图**，原有收藏数据原样可见 |
+| **手账预览画布** | 勾选后点「放入预览画布」才把卡片加进下方 680px 宽的手账长图画布；每个条目可 HTML5 拖放排序或用上 / 下箭头调序、从画布移除（**不删除收藏**）、随时重新添加；点画布贴纸仍可打开词卡；画布条目顺序与文字存到 `localStorage['wj_journal_editor_v1']`，刷新后仍在 |
+| **文字与手写便签** | 每张卡片自带「WORD NOTE · 单词备注」，失焦即通过 `PATCH /api/journal/{id}` 写入 `note`；「添加文字 / 空白便签」插入独立的奶黄 `NOTE · 手写便签` 块，可编辑、留空作空白手写区、拖拽排序、删除；文字块与卡片备注都随画布一起导出 |
+| **长图导出与打印** | 「预览并导出长图」按需动态加载 `html-to-image`，临时退出编辑态（隐藏箭头 / 删除 / 文本域，把文字渲染成静态文本），只捕获**当前画布**生成 1360px 宽（680 逻辑宽 @2x）、高度自适应的 PNG；弹窗内可预览，提供「返回继续编辑」「打印长图」（隐藏 iframe + `@page` 打印样式）与「下载 PNG 长图」（`wordjournal-selected-YYYY-MM-DD.png`）；未选中卡片不会出现在导出图里 |
 | **拖动排序** | 卡片可拖动互换位置并立即持久化：桌面按住整卡移动 >6px，触屏拖左上角握把（不与面板滚动冲突），键盘聚焦握把后方向键与前 / 后一张已加载卡片交换；原位置半透明占位、浮动卡片跟随、目标暖橘描边、松手弹簧交换、Toast「已与「xxx」交换位置」；搜索 / 合集筛选下可交换可见卡片；撤销删除恢复到最前；失败自动回滚 |
 | **状态兜底** | 空状态、压缩 / 识别态、扫描线 + 骨架屏、失败态、「无法确定」态，全部有手绘 SVG / CSS 插画兜底 |
 | **图片压缩** | 上传前 Canvas 压到长边 ≤1280px、WebP（不支持则 JPEG）0.85；显示压缩前后体积与耗时 |
@@ -84,7 +85,7 @@
 | 后端 | Python 3.14 · FastAPI 0.168 · Uvicorn · SQLite（WAL + FTS5）· aiosqlite · Pillow · numpy · httpx · onnxruntime 1.32（CPU） |
 | 本地模型 | CLIP ViT-B/32 视觉编码器（`Xenova/clip-vit-base-patch32` 的 `onnx/vision_model_q4.onnx`，MIT）+ 离线生成的 400×512 文本向量；U²-Netp 显著性分割（`nfa04/u2netp-onnx`，Apache-2.0） |
 | 发音 | 浏览器 Web Speech API（零延迟、零费用；记录已播放词） |
-| 测试 | pytest 17 项 API 测试 · oxlint + `tsc -b` + Vite 构建 · Playwright-core（本机 Edge，不下载浏览器）46 项 E2E 断言 + 26 张截图 |
+| 测试 | pytest 17 项 API 测试 · oxlint + `tsc -b` + Vite 构建 · Playwright-core（本机 Edge，不下载浏览器）49 项 E2E 断言 + 27 张截图 |
 
 > 未引入 Konva / Recharts：贴纸用 DOM + Framer Motion 已足够顺滑，7 天柱状图用 CSS 柱条实现，首屏更轻。
 
@@ -171,7 +172,7 @@ cd frontend; npm run dev
 | `backend/models/u2netp.onnx` | 4,574,861 B（约 4.57MB） | U²-Netp 显著性分割 ONNX；输入 `input.1` `[1,3,320,320]` float32，输出 7 个侧输出，取融合输出 `d0` 作为主体蒙版 |
 | `backend/seed/common_words.json` | 212 个扩展词 | 与 `words.json`（144）和 `coco_words.json`（44）合并为 **400 个唯一常用词**，全部含音标 / 中文释义 / 词性 / 例句 / 分类 |
 
-含模型、种子、词表、测试图与 26 张截图的工作树约 **82 MB**（不含 `.git`、`node_modules`、`.venv`、`data`、`dist`）。
+含模型、种子、词表、测试图与 27 张截图的工作树约 **82 MB**（不含 `.git`、`node_modules`、`.venv`、`data`、`dist`）。
 
 SHA-256：
 
@@ -253,17 +254,17 @@ Copy-Item .env.example .env
    - **示例场景**：8 张贴纸按 70ms 错峰弹入，**悬停贴纸**可在左侧原图上用暖橘框定位；同一张图再次上传命中缓存。
 4. **词卡**：点击贴纸或分类候选翻开词卡 → 听发音（声波随朗读跳动）→ 切换贴纸配色 → 收藏到手账本。分类词条直接取 400 常用词库的音标、词性、中文释义与例句；有贴纸图时词卡顶部显示带图贴纸。
 5. **快捷收藏**：**长按（触屏）或右键（桌面）**贴纸打开自定义菜单：查看词卡 / 收藏 / 换配色 / 打开手账。在贴纸、分类候选与右键菜单中收藏时，会把该词对应的贴纸图（分类词为 `sticker_url` / `crop_url`，示例场景为裁剪图）作为 `image_url` 一并写入。
-6. **手账本**：桌面点击底部「展开手账本」或切换到 `统计`；移动端用底部导航「手账 / 统计」。手账本默认打开**拼贴手账页**视图：
-   - **自动拼贴**：按当前收藏顺序每页最多 4 条，三套纸张模板按页轮换（奶黄 `Word Notes` / 鼠尾草绿 `Daily Words` / 浅粉 `Little Things`）；页面包含英文标题条、手绘波浪线、和纸胶带、页码徽章、日期范围、合集标签与页脚，以及 1–4 个单词的专属拼贴摆位（实拍白边卡 / 剪贴便签 / 横线摘记卡 / 白框主卡）；有图记录显示带图贴纸，旧的无图记录保留 `WordIcon` 图标兜底。
-   - **点击贴纸看单词**：点击拼贴页上的任意贴纸打开词卡，可听发音、看音标 / 释义 / 例句、切换配色或查看收藏状态（与贴纸画布、卡片视图共用同一词卡）。
-   - **自由排版**：点「自由排版」进入编辑态（贴纸出现暖橘虚线框），按住单词贴纸拖动即可摆放；松手后坐标保存到后端（Toast「贴纸位置已保存」），刷新或重开仍保持，保存失败会自动还原。再点「完成排版」回到浏览态。
-   - **添加文字**：点「添加文字」插入奶黄文字便签，编辑态下点击文字即可修改内容、右上角可删除，便签也能拖动；文字按页保存在本机 `localStorage`，刷新后仍在。
-   - **导出图片**：每页上方有「手账页 01 / 02」与「导出图片」按钮；点击后在浏览器本地把该页（含自由排版后的贴纸位置与文字便签）渲染为 1500×2100 PNG 并下载为 `wordjournal-page-01.png`，成功提示「已导出第 1 页 PNG」；导出时会临时隐藏编辑框，导出图中只保留手账画面，导出中按钮显示「正在导出…」，失败提示「导出图片失败，请稍后重试」。
-   - **卡片视图**：点击抽屉顶部「卡片」切回原有卡片网格，可搜索单词、笔记、合集，按合集筛选，偏移游标分页加载更多，删除并撤销；视图选择保存在本机 `localStorage`。更多条目时拼贴页底部可「加载更多」，新加载的条目会续排成后续手账页。
+6. **手账本（手账编辑，默认视图）**：桌面点击底部「展开手账本」，移动端用底部导航「手账」。默认是「卡池 + 预览画布」两段式，**收藏不会自动生成长图**：
+   - **已收藏卡池**：上半部分列出全部收藏卡片（自动补齐分页），每张显示单词、释义和「待加入 / 已在画布」；点击卡片切换勾选，也可用「全选当前 N 张」和「取消选择」；只有点「放入预览画布」才会把勾选的卡片加进画布。
+   - **预览画布**：下半部分是 680px 宽的手账长图画布，含标题条、和纸胶带、页码式页脚。每个条目右上角有上移 / 下移箭头、拖动把手（可直接 HTML5 拖放排序）和删除按钮；「从画布移除」只移出画布，**不删除收藏**，随时可以再从卡池勾选加回来。点画布贴纸仍可打开词卡看音标 / 释义 / 例句与发音。
+   - **每张卡片文字备注**：卡片底部的「WORD NOTE · 单词备注」输入后失焦即保存到后端 `note` 字段（Toast「已保存「xxx」的文字备注」），刷新后仍在。
+   - **独立文字块 / 空白手写便签**：点「添加文字 / 空白便签」插入奶黄 `NOTE · 手写便签` 块；可输入文字、留空作手写区，也能拖动排序、上移 / 下移、删除。画布条目与文字按 `localStorage['wj_journal_editor_v1']` 保存，刷新或重开仍在；「清空画布」只清空画布，收藏原样保留。
+   - **预览并导出长图**：点「预览并导出长图」先在弹窗里看导出图（显示尺寸、卡片数、文字块数），确认后点「下载 PNG 长图」得到 `wordjournal-selected-YYYY-MM-DD.png`，或点「打印长图」调起浏览器打印；也可「返回继续编辑」。导出时临时隐藏编辑控件，**只渲染当前画布里的卡片和文字**，未选中的收藏绝对不会混入；导出失败提示「预览生成失败，请稍后重试」。
+   - **收藏管理视图**：点击抽屉顶部「收藏管理」切回原有卡片网格，可搜索单词、笔记、合集，按合集筛选，偏移游标分页加载更多，删除并撤销、拖动交换位置；视图选择保存在本机 `localStorage`。两个视图共用同一份收藏数据。
 7. **拖动交换位置（卡片视图）**：工具栏提示「拖动卡片交换位置」。
    - **桌面端**：按住卡片移动到另一张已加载卡片上（位移超过 6px 才进入拖动），原位置变为半透明占位，浮动卡片跟随指针，目标卡片暖橘描边；松手即互换位置，Toast 提示「已与「xxx」交换位置」，Esc 或窗口失焦可取消，按 `prefers-reduced-motion` 关闭弹簧动效。
    - **触屏端**：从卡片左上角握把开始拖动，面板仍可正常上下滚动；握把聚焦后可用 `←` / `↑` 与 `→` / `↓` 和前一张 / 后一张已加载卡片交换，并保持握把焦点。
-   - **边界**：只交换当前页面已加载的卡片（搜索或合集筛选下可交换当前可见卡片）；普通点击卡片仍打开词卡，拖动结束不会误开词卡，删除按钮不触发拖动；交换请求失败时卡片顺序自动回滚并提示「交换失败，请重试」；刷新或重开手账后顺序保持，撤销删除的条目回到最前。拼贴手账页按同一收藏顺序自动分页，交换后切回「手账页」即可看到更新。
+   - **边界**：只交换当前页面已加载的卡片（搜索或合集筛选下可交换当前可见卡片）；普通点击卡片仍打开词卡，拖动结束不会误开词卡，删除按钮不触发拖动；交换请求失败时卡片顺序自动回滚并提示「交换失败，请重试」；刷新或重开手账后顺序保持，撤销删除的条目回到最前。收藏管理与手账编辑共用同一份收藏数据，交换后回到「手账编辑」即可看到新顺序。
 8. **移动端**：扫描完成后自动滚动到画布；右下角悬浮按钮可随时上传新照片。
 
 > 首次收藏默认进入「默认」合集；后端接口已支持笔记 / 合集 / 图片 / 位置更新，界面编辑入口留待后续版本。
@@ -312,15 +313,15 @@ WordJournal/
 │  ├─ src/
 │  │  ├─ App.tsx              上传/压缩/识别编排、移动端导航、错误横幅
 │  │  ├─ components/          Header · Doodles(手绘 SVG) · WordIcon · ui/(Sticker, ContextMenu, Toast, Button)
-│  │  ├─ features/            upload/UploadPanel · recognize/StickerBoard · word/WordCard+Waveform · journal/JournalDrawer+JournalPages(拼贴手账页/PNG 导出) · stats/StatsPanel
+│  │  ├─ features/            upload/UploadPanel · recognize/StickerBoard · word/WordCard+Waveform · journal/JournalDrawer+JournalEditor(卡池/画布/长图导出)+JournalPages · stats/StatsPanel
 │  │  ├─ lib/                 api · types · image(Canvas 压缩) · tts · hooks · icons · stickerTheme · utils
 │  │  ├─ store/useAppStore.ts Zustand 状态
 │  │  └─ index.css            Tailwind 4 主题令牌 + 纸张纹理 + 关键帧
-│  ├─ scripts/e2e.mjs         Playwright E2E（46 项断言 + 截图）
+│  ├─ scripts/e2e.mjs         Playwright E2E（49 项断言 + 截图）
 │  └─ README.md
 ├─ tools/                     build_clip_embeddings.py（离线生成文本向量）· gen_demo.py · gen_icon.py · run_e2e.py
 ├─ assets/                    icon.ico · icon.png
-├─ docs/screenshots/          桌面 17 张 + 移动 9 张实测截图（由 e2e 生成，含导出的 1500×2100 PNG）
+├─ docs/screenshots/          桌面 18 张 + 移动 9 张实测截图（由 e2e 生成，含导出的长图 PNG 与导出预览）
 ├─ licenses/                  Apache-2.0.txt（U²-Netp）· CLIP-MIT.txt（CLIP）
 ├─ .github/                   workflows/ci.yml · ISSUE_TEMPLATE/ · PULL_REQUEST_TEMPLATE.md
 ├─ CHANGELOG.md · CONTRIBUTING.md · SECURITY.md · THIRD_PARTY_NOTICES.md · LICENSE
@@ -383,7 +384,7 @@ WordJournal/
 | 命令 | 内容 |
 | --- | --- |
 | `test.bat` | 后端 pytest（17 项）+ 前端 oxlint + `tsc -b` + `vite build` |
-| `e2e.bat` | 启动独立测试服务（8011 + 临时数据目录）→ Playwright E2E 46 项断言 → 生成 26 张截图 → 自动清理 |
+| `e2e.bat` | 启动独立测试服务（8011 + 临时数据目录）→ Playwright E2E 49 项断言 → 生成 27 张截图 → 自动清理 |
 | `tools\build_clip_embeddings.py` | （维护者）离线重新生成 400 词文本向量与 `clip_vocab.json`，需要未入库的文本模型与分词器 |
 | `tools\gen_demo.py` | 重新生成 3 张示例场景图（`backend\seed\demo\*.jpg`） |
 | `tools\gen_icon.py` | 重新生成应用图标 |
@@ -414,24 +415,26 @@ backend pytest：17 passed（健康检查 / 400 词种子完整性 / 示例场�
                 CLIP 分类候选与贴纸 / 不确定态仍可收藏 / 分类收藏写入贴纸 /
                 阈值过滤与缓存重算 / Provider 失败返回空结果 / 纯色图回退整图贴纸 / 媒体缓存头）
 frontend：oxlint 0 warning；tsc -b + vite build 通过
-E2E（Edge headless）：46/46 通过，0 条 console/page error
-  desktop（34 项）：8 张贴纸渲染 / 悬停原图定位 / 词卡 / 词卡收藏 / 右键菜单 / 收藏 5 张 /
-                    已收藏菜单态 / 手账共 5 条 / 拼贴手账页 2 页 5 张贴纸（标题与页码渲染） /
-                    拼贴贴纸图加载 / 点击拼贴贴纸打开词卡 /
-                    自由排版拖动后坐标落库且不误开词卡 / 添加并编辑文字便签 /
-                    导出 PNG（文件名、PNG 签名、
-                    1500×2100、体积 > 100KB）/ 切换卡片视图保留拖动提示 / 手账初始顺序 /
+E2E（Edge headless）：49/49 通过，0 条 console/page error
+  desktop（37 项）：8 张贴纸渲染 / 悬停原图定位 / 词卡 / 词卡收藏 / 右键菜单 / 收藏 5 张 /
+                    已收藏菜单态 / 手账共 5 条 / 收藏只进卡池不自动拼图 /
+                    全选与取消选择 / 多选与取消只把 plant + coffee 放进画布 /
+                    卡片备注与独立文字块保存 / 调序移除重加且不删除收藏 /
+                    点击画布贴纸打开词卡 / 导出源只含选中卡片与文字 /
+                    导出预览提供下载与打印 / 预览并下载 selected-only 长 PNG /
+                    切换收藏管理保留拖动提示 / 手账初始顺序 /
                     拖动中 ghost + 半透明占位 + 目标暖橘高亮 / 松手交换并经 API 落库 /
                     刷新后顺序保持 / 键盘方向键交换并保持握把焦点 / 交换失败乐观回滚 /
                     删除按钮不触发拖动 / 交换后点击仍打开词卡 / 统计渲染 / 失败态插画 /
                     分类候选 + 主体贴纸渲染 / 带贴纸的分类词卡 / 分类词带图收藏 /
                     收藏数变为 6 / 低置信度「无法确定」且无候选无预览 /
-                    手账共 6 条含 bus 贴纸卡片与图片加载 / 分类收藏贴纸出现在拼贴页 /
-                    无 console/page error
+                    手账共 6 条含 bus 贴纸卡片与图片加载 /
+                    新收藏只留在卡池、不自动进画布 / 无 console/page error
   mobile（12 项）：识别后画布可见 / 长按菜单 / 底部词卡 / 分类候选与主体贴纸渲染 /
-                   手账 6 条 / 拼贴手账页 2 页 6 张贴纸 / 手账贴纸图加载 /
-                   点击拼贴贴纸打开底部词卡 / 真实触屏拖握把交换且不误开词卡 /
-                   刷新后顺序保持 / 统计渲染 / 无 console/page error
+                   手账 6 条 / 卡池显示全部收藏且画布为空 /
+                   选中卡片在画布渲染贴纸图 / 点击画布贴纸打开底部词卡 /
+                   真实触屏拖握把交换且不误开词卡 / 刷新后顺序保持 /
+                   统计渲染 / 无 console/page error
 ```
 
 ---
@@ -440,18 +443,18 @@ E2E（Edge headless）：46/46 通过，0 条 console/page error
 
 | 项目 | 实测结果（本机 CPU） |
 | --- | --- |
-| 生产构建 | JS 主包 **573.24 KB**（gzip **180.47 KB**）+ 导出按需 chunk **289.64 KB**（gzip **92.65 KB**，仅点击「导出图片」时加载）· CSS **70.18 KB**（gzip **12.57 KB**） |
+| 生产构建 | JS 主包 **565.90 KB**（gzip **179.91 KB**）+ 导出按需 chunk **289.64 KB**（gzip **92.65 KB**，仅点击「预览并导出长图」时加载）· CSS **76.90 KB**（gzip **13.33 KB**） |
 | 本地首屏（Edge headless，localhost） | 首次 DOMContentLoaded **286 ms**，load **287 ms**，资源传输约 **344 KB**；热缓存复测 **135–145 ms** / 约 **180 KB** |
 | 客户端压缩 | 3000×2250（336 KB JPEG）→ 1280×960 WebP，**缩小 93%**；示例场景从选图到贴纸完成约 **1.2 s** |
 | 本地 CLIP + 贴纸（CPU） | 预热后单张端到端 **约 0.6–1.1 s**（含上传 / 解码 / 重编码 / CLIP 推理 / U²-Netp 抠图 / 落库，详见下表）；首次请求含加载模型会话约 **1.3 s** |
 | 贴纸生成（CPU） | U²-Netp 预热后单张约 **0.23–0.41 s**；首次调用含会话初始化约 **1.1 s**（在端到端耗时之内） |
 | 缓存命中 | 同图再次上传：服务端 **2 ms**，含 HTTP 往返 **约 8 ms** |
 | 双栏 / 移动端 | 1440×900 与 390×844@2x 全流程检查与截图通过（含桌面与触屏拖动交换） |
-| 测试 | pytest **17/17**；E2E **46/46**（拼贴手账页 / 词卡 / PNG 导出 1500×2100）；oxlint 0 warning；`tsc -b` 通过 |
+| 测试 | pytest **17/17**；E2E **49/49**（卡池 / 画布 / 词卡 / 只含选中内容的长图导出）；oxlint 0 warning；`tsc -b` 通过 |
 
 对应的工程手段：
 
-- **客户端**：Canvas 压缩后再上传；`createImageBitmap` + OffscreenCanvas / Canvas；`AbortController` 15s 超时与新请求抢占；TanStack Query 缓存与失效；手账每页 12 条 + 偏移游标分页；搜索 250ms 防抖；手账拖动用原生 Pointer Events + 乐观交换，失败回滚、成功后只标脏其它查询不重置分页；拼贴页 PNG 导出按需 `import('html-to-image')`，只加载点击导出时才需要的 chunk；图片 `loading="lazy"`；动画只使用 `transform` / `opacity`；`prefers-reduced-motion` 降级。
+- **客户端**：Canvas 压缩后再上传；`createImageBitmap` + OffscreenCanvas / Canvas；`AbortController` 15s 超时与新请求抢占；TanStack Query 缓存与失效；手账每页 12 条 + 偏移游标分页；搜索 250ms 防抖；手账拖动用原生 Pointer Events + 乐观交换，失败回滚、成功后只标脏其它查询不重置分页；手账长图导出按需 `import('html-to-image')`，只加载点击导出时才需要的 chunk；图片 `loading="lazy"`；动画只使用 `transform` / `opacity`；`prefers-reduced-motion` 降级。
 - **服务端**：精确哈希快速路径；dHash 只比对最近 200 条；Pillow、CLIP 与 U²-Netp 推理放线程池；贴纸按 SHA 幂等落盘；SQLite WAL + 索引（手账按 `sort_order DESC, id DESC` 索引与单条 `UPDATE` 原子交换）；统计聚合查询；静态资源 GZip + 哈希资源 immutable 长缓存；`index.html` no-cache；上传大小限制与 Pillow 校验、重新编码去 EXIF。
 - **模型**：CLIP 视觉 q4 ONNX 63.6MB + 预计算文本向量 0.8MB + U²-Netp 4.57MB，无 PyTorch / GPU 依赖；会话常驻内存，词向量矩阵与分词器不参与在线推理。
 
@@ -479,7 +482,7 @@ E2E（Edge headless）：46/46 通过，0 条 console/page error
 
 ## 截图
 
-全部 26 张截图位于 `docs/screenshots/`，由 `e2e.bat` 在 1440×900 桌面端与 390×844@2x 移动端自动生成；其中 `desktop-15/16/17-journal-*.png` 为本次新增的拼贴手账页交互、卡片视图与**实际导出的 1500×2100 PNG 原文件**。
+全部 27 张截图位于 `docs/screenshots/`，由 `e2e.bat` 在 1440×900 桌面端与 390×844@2x 移动端自动生成；其中 `desktop-17-journal-export.png` 是**实际导出的长图 PNG 原文件**，`desktop-18-export-preview.png` 为导出预览弹窗，可用于核对导出是否只包含画布里选中的卡片和文字。
 
 ### 真实照片分类
 
@@ -494,15 +497,19 @@ E2E（Edge headless）：46/46 通过，0 条 console/page error
 | ![空状态](docs/screenshots/desktop-01-empty.png) 空状态：上传引导 + 手绘相机 + 示例场景 | ![扫描态](docs/screenshots/desktop-02-scanning.png) 识别中：扫描线 + 骨架屏 |
 | ![贴纸画布](docs/screenshots/desktop-03-stickers.png) 贴纸画布：错峰弹入 + 胶带 / 邮票 | ![悬停定位](docs/screenshots/desktop-04-hover-bbox.png) 悬停贴纸 → 原图 bbox 定位 |
 | ![词卡](docs/screenshots/desktop-05-wordcard.png) 词卡：大号衬线 + 音标 + 发音声波 + 配色 + 贴纸图 | ![右键菜单](docs/screenshots/desktop-06-context-menu.png) 右键 / 长按自定义菜单 |
-| ![手账页](docs/screenshots/desktop-07-journal.png) 手账本抽屉（默认拼贴手账页）：Word Notes 模板 / 标题条 / 和纸胶带 / 拼贴贴纸 / 导出按钮 | ![统计](docs/screenshots/desktop-08-stats.png) 统计：缓存命中率 / 7 天扫描 / Top 词 / 本地 CLIP 来源 |
+| ![手账编辑](docs/screenshots/desktop-07-journal.png) 手账本抽屉（默认手账编辑）：已收藏卡池 / 全选与放入画布 / 预览画布与导出按钮 | ![统计](docs/screenshots/desktop-08-stats.png) 统计：缓存命中率 / 7 天扫描 / Top 词 / 本地 CLIP 来源 |
 | ![失败态](docs/screenshots/desktop-09-error.png) 失败态：手绘插画 + 排查指引 | ![大图压缩](docs/screenshots/desktop-10-upload-compressed.png) 3000×2250 大图压缩到 1280×960 |
 | ![拖动中](docs/screenshots/desktop-13-journal-drag.png) 拖动中：原位置半透明占位、浮动卡片跟随、目标卡片暖橘描边 | ![交换后](docs/screenshots/desktop-14-journal-swapped.png) 松手交换并落库：刷新后顺序保持（glasses 与 plant 互换） |
 
-### 拼贴手账页与 PNG 导出
+### 手账编辑与长图导出
 
-| 实际导出的手账页 PNG | 点击拼贴贴纸看词卡 |
+| 只含选中内容的长图 | 导出前预览 |
 | --- | --- |
-| ![导出的手账页 PNG](docs/screenshots/desktop-17-journal-export.png) `wordjournal-page-01.png`：600×840 逻辑画布 @2.5x → **1500×2100 PNG**，含标题条、和纸胶带、4 个单词拼贴与页脚 | ![拼贴贴纸词卡](docs/screenshots/desktop-15-journal-wordcard.png) 点击拼贴页贴纸打开词卡：音标 / 发音 / 配色 / 收藏态 |
+| ![导出的手账长图](docs/screenshots/desktop-17-journal-export.png) `wordjournal-selected-YYYY-MM-DD.png`：680 逻辑宽 @2x → **1360px 宽、高度自适应**，实测只含画布中勾选的 `coffee` / `plant`、卡片备注与独立文字便签；未选中的 `glasses` / `notebook` / `laptop` / `bus` 均未出现，也没有编辑控件 | ![导出预览](docs/screenshots/desktop-18-export-preview.png) 导出预览弹窗：确认尺寸与内容后「下载 PNG 长图」或「打印长图」 |
+
+| 点击画布贴纸看词卡 | 收藏管理视图 |
+| --- | --- |
+| ![画布贴纸词卡](docs/screenshots/desktop-15-journal-wordcard.png) 点击画布里的贴纸仍可打开词卡：音标 / 发音 / 配色 / 收藏态 | ![收藏管理](docs/screenshots/desktop-16-journal-cards.png) 原有卡片网格保留拖动排序、删除与撤销，与卡池共用同一份收藏数据 |
 
 切回「卡片」视图后，拖动 / 键盘方向键 / 删除 / 撤销 / 搜索 / 合集 / 分页能力保持不变：
 
@@ -513,7 +520,7 @@ E2E（Edge headless）：46/46 通过，0 条 console/page error
 | | | |
 | --- | --- | --- |
 | ![移动空态](docs/screenshots/mobile-01-empty.png) 空状态 | ![移动贴纸](docs/screenshots/mobile-02-stickers.png) 识别后自动定位画布 | ![长按菜单](docs/screenshots/mobile-03-longpress-menu.png) 触屏长按菜单 |
-| ![移动词卡](docs/screenshots/mobile-04-wordcard.png) 底部词卡 | ![移动手账](docs/screenshots/mobile-05-journal.png) 手账面板（默认拼贴手账页）：标题条 / 胶带 / 带图贴纸 / 导出按钮 | ![移动统计](docs/screenshots/mobile-06-stats.png) 统计面板 |
+| ![移动词卡](docs/screenshots/mobile-04-wordcard.png) 底部词卡 | ![移动手账](docs/screenshots/mobile-05-journal.png) 手账面板（默认手账编辑）：已收藏卡池 / 勾选加入画布 / 预览画布 | ![移动统计](docs/screenshots/mobile-06-stats.png) 统计面板 |
 | ![移动分类](docs/screenshots/mobile-07-classify.png) 真实照片分类：主体贴纸 + 候选词（含缓存命中提示） | ![移动拖动](docs/screenshots/mobile-08-journal-drag.png) 触屏拖握把交换：半透明占位 + 目标高亮 | ![移动交换后](docs/screenshots/mobile-09-journal-swapped.png) 刷新后顺序保持（plant 与 bus 互换） |
 
 ---
@@ -528,11 +535,11 @@ E2E（Edge headless）：46/46 通过，0 条 console/page error
 - **远程 Provider 未联调**：OpenAI 兼容适配代码保留为可选，本仓库未配置 Key，未做真实远程调用。
 - **HEIC 不支持**：上传前请转换为 JPG / PNG / WebP；后端只接受 Pillow 可解码的图片。
 - **发音依赖浏览器声音列表**：无英文语音包或禁用 `speechSynthesis` 的环境可能无声，按钮会给出提示。
-- **拼贴手账页与导出边界**：手账页按当前收藏顺序自动分页（每页最多 4 条、3 套纸张模板按页轮换、1–4 条各有默认拼贴摆位），可用「自由排版」拖动贴纸并保存坐标，但暂不支持为单页换模板、旋转 / 缩放单个贴纸、编辑英文标题或手写字体；文字便签存在浏览器 `localStorage`，换浏览器或清理站点数据不会同步；导出 PNG 由浏览器 `html-to-image` 本地渲染为 1500×2100 位图，贴纸图仅限同源 `/media/` 路径，无图旧条目会以 `WordIcon` 图标导出；暂不导出 Markdown / PDF。
-- **手账笔记 / 合集 / 摆位**：卡片视图已支持在已加载卡片之间拖动交换位置并持久化顺序（桌面整卡 / 触屏握把 / 方向键），拼贴页按同一顺序自动分页；拼贴页的贴纸坐标落在后端 `pos_x` / `pos_y`，文字便签落在浏览器本机；暂不支持多选批量移动、跨页拖动贴纸，以及跨筛选或未加载分页的卡片交换。界面目前默认收藏到「默认」合集并展示已有笔记，笔记 / 合集编辑入口留待后续版本。
+- **手账编辑与导出边界**：画布是纵向单列的 680px 逻辑宽长图，条目顺序支持拖放 / 上下箭头，暂不支持画布内像素级自由摆位、旋转 / 缩放单个贴纸、更换纸张模板或编辑英文标题与手写字体；画布条目与独立文字块存在浏览器 `localStorage['wj_journal_editor_v1']`，换浏览器或清理站点数据不会同步；卡片备注走后端 `note` 字段，会随收藏数据一起保存。导出 PNG 由浏览器 `html-to-image` 本地渲染为 1360px 宽、高度自适应的位图，贴纸图仅限同源 `/media/` 路径，无图旧条目会以 `WordIcon` 图标导出；打印走浏览器打印对话框（`@page` 8mm 边距），暂不导出 Markdown / PDF。
+- **收藏管理与卡池**：收藏管理视图已支持在已加载卡片之间拖动交换位置并持久化顺序（桌面整卡 / 触屏握把 / 方向键），卡池进入时自动补齐所有分页；暂不支持跨筛选或未加载分页的卡片交换。卡片备注可直接在画布编辑，但界面仍默认收藏到「默认」合集，合集改名 / 移动与批量操作留待后续版本。收藏、卡池、画布三者共用同一份数据，从画布移除不会删除收藏。
 - **单用户本地应用**：无登录、无云同步，默认只监听 `127.0.0.1:8010`，请勿直接暴露到公网；所有数据在 `backend/data`，删除该目录即可重置。
 - **浏览器回归范围**：在 Edge / Chromium 上完成截图与 E2E；Firefox / Safari 未做完整回归（PNG 导出依赖 `html-to-image` 的 SVG `foreignObject` → Canvas 链路，换浏览器前请先实测）。
-- **下一版候选**：扩展词表与提示词模板集成、多物体检测 / 实例分割（选用宽松许可小模型）、远程 Provider 联调、TTS 缓存、手账导出 Markdown / PDF、自定义拼贴模板（标题 / 字体 / 贴纸位置）、合集与笔记编辑、贴纸旋转缩放与跨页拖动、文字便签跨设备同步。
+- **下一版候选**：扩展词表与提示词模板集成、多物体检测 / 实例分割（选用宽松许可小模型）、远程 Provider 联调、TTS 缓存、手账导出 Markdown / PDF、自定义长图模板（标题 / 字体 / 纸张）、合集编辑与批量操作、画布内贴纸自由摆位与旋转缩放、画布内容跨设备同步。
 
 ---
 
@@ -552,7 +559,7 @@ E2E（Edge headless）：46/46 通过，0 条 console/page error
 1. **公开可下载**：在仓库页面 `Settings → General → Danger Zone → Change visibility → Make public`，任何人即可 `git clone` 下载、Star 或 Fork；公开前请先确认 `git status` 中没有密钥、`.env` 或 `backend/data/` 等本地数据（详见 [AGENTS.md](AGENTS.md)）。
 2. **多人共同编辑**：`Settings → Collaborators → Add people` 把协作者加进来并授予 **Write** 权限，对方即可 `git clone` → 新建分支 → `git push` → 在 GitHub 上开 PR 合并；本仓库已备好 PR / Issue 模板与 [CONTRIBUTING.md](CONTRIBUTING.md)。
 3. **实时协同**：不想各自提交时，可用 **GitHub Codespaces + Live Share** 共享同一份代码和终端实时编辑，完整步骤与纪律见 [COLLABORATION.md](COLLABORATION.md) 与 [AGENTS.md](AGENTS.md)。
-4. **推送本地改动**：`git add -A` → `git commit -m "..."` → `git push origin main`；提交前跑 `test.bat`（后端 pytest + 前端 lint / build）与 `e2e.bat`（E2E 46 项断言）。
+4. **推送本地改动**：`git add -A` → `git commit -m "..."` → `git push origin main`；提交前跑 `test.bat`（后端 pytest + 前端 lint / build）与 `e2e.bat`（E2E 49 项断言）。
 
 ---
 
@@ -563,7 +570,7 @@ E2E（Edge headless）：46/46 通过，0 条 console/page error
 - **U²-Netp 主体抠图权重**（`u2netp.onnx`）来自 `nfa04/u2netp-onnx`，遵循 **Apache-2.0**，全文见 [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)。
 - **测试照片** `backend/tests/fixtures/bus.jpg` 来自 Pexels（作者 Ahnaf Piash，Pexels License）；其余测试图由代码在运行时生成。
 - **示例场景图与图标**由 `tools/gen_demo.py`、`tools/gen_icon.py` 本地绘制；400 词种子由项目整理编写；界面图标来自 `lucide-react`（ISC）；字体全部为系统字体，不下载网络字体、不加载外链大图。
-- **浏览器端 PNG 导出**使用 [html-to-image](https://github.com/bubkoo/html-to-image)（MIT，Copyright (c) 2017-2026 W.Y.，仅在点击「导出图片」时动态加载），渲染在浏览器本地完成，不上传服务端。
+- **浏览器端 PNG 导出**使用 [html-to-image](https://github.com/bubkoo/html-to-image)（MIT，Copyright (c) 2017-2026 W.Y.，仅在点击「预览并导出长图」时动态加载），渲染在浏览器本地完成，不上传服务端。
 - 完整的来源、版本、SHA-256、修改说明与已移除旧资源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 如果这个项目对你有帮助，欢迎点一个 Star，或者把它改成更适合你学习方式的单词手账。

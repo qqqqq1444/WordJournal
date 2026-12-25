@@ -67,7 +67,7 @@ def _bus_bytes() -> bytes:
 def test_health_and_demos(client):
     h = client.get("/api/health").json()
     assert h["ok"] is True
-    assert h["version"] == "0.5.0"
+    assert h["version"] == "0.6.0"
     assert h["provider"] == "local-clip"
     assert h["mock"] is False
     assert h["model"] == "clip-vision-q4.onnx"

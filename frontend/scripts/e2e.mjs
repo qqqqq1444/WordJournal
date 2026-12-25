@@ -179,11 +179,11 @@ async function shot(page, name, fullPage = false) {
   await page.keyboard.press('Escape')
   await page.waitForTimeout(500)
 
-  // 手账抽屉：默认展示拼贴「手账页」（5 条 → 2 页：4 + 1），可导出 PNG
+  // 手账抽屉：默认是「卡池 + 预览画布」，收藏后不会自动生成长图
   const drawer = page.locator('section[aria-label="我的手账本"]')
   await page.getByRole('button', { name: '展开手账本' }).click()
-  await drawer.locator('[data-journal-sheet]').first().waitFor({ timeout: 6000 })
-  await page.waitForTimeout(1400)
+  await drawer.locator('[data-journal-editor]').waitFor({ timeout: 6000 })
+  await page.waitForTimeout(1200)
   const leftoverToast = page.getByRole('button', { name: '关闭提示' })
   if (await leftoverToast.count()) {
     await leftoverToast.first().click()
@@ -192,110 +192,136 @@ async function shot(page, name, fullPage = false) {
   await shot(page, 'desktop-07-journal.png')
   const panelText = await drawer.innerText()
   check('desktop: journal total 5', panelText.includes('共 5 条手账贴纸'), panelText.slice(0, 120))
-  const sheetCount = await drawer.locator('[data-journal-sheet]').count()
-  const sheetStickerCount = await drawer.locator('[data-journal-sheet] button[aria-label*="点击查看词卡"]').count()
   check(
-    'desktop: collage pages rendered',
-    sheetCount === 2 &&
-      sheetStickerCount === 5 &&
-      panelText.includes('手账页') &&
-      panelText.includes('点击贴纸看单词') &&
-      panelText.includes('Word Notes') &&
-      panelText.includes('PAGE 01 / 02'),
-    `sheets=${sheetCount} stickers=${sheetStickerCount}`,
-  )
-  const journalStickerImgs = await drawer.locator('[data-journal-sheet] img').evaluateAll(
-    (imgs) => imgs.map((el) => ({ alt: el.alt, ok: el.complete && el.naturalWidth > 0 })),
-  )
-  check(
-    'desktop: journal collage shows sticker images',
-    journalStickerImgs.length === 5 && journalStickerImgs.every((im) => im.ok),
-    JSON.stringify(journalStickerImgs),
+    'desktop: collection only enters pool without auto collage',
+    (await drawer.locator('[data-pool-card]').count()) === 5 && (await drawer.locator('[data-editor-entry]').count()) === 0,
+    `pool=${await drawer.locator('[data-pool-card]').count()} canvas=${await drawer.locator('[data-editor-entry]').count()}`,
   )
 
-  // 点击拼贴页贴纸 → 打开词卡（复用词卡弹窗）
-  const collagePlant = drawer.locator('[data-journal-sheet] button[aria-label^="plant，"]').first()
-  await collagePlant.scrollIntoViewIfNeeded()
-  await page.waitForTimeout(250)
-  await collagePlant.click()
-  await page.locator('[role="dialog"]').waitFor({ timeout: 5000 })
+  // 全选 / 取消选择按钮
+  await drawer.getByRole('button', { name: /全选当前/ }).click()
+  const allSelected = await drawer.locator('[data-pool-card][aria-pressed="true"]').count()
+  await drawer.getByRole('button', { name: '取消选择', exact: true }).click()
+  const noneSelected = await drawer.locator('[data-pool-card][aria-pressed="true"]').count()
+  check('desktop: select all and cancel selection', allSelected === 5 && noneSelected === 0, `${allSelected} → ${noneSelected}`)
+
+  // 多选、取消选择：最终只把 plant 和 coffee 放进画布
+  await drawer.getByRole('button', { name: '选择卡片 plant', exact: true }).click()
+  await drawer.getByRole('button', { name: '选择卡片 coffee', exact: true }).click()
+  await drawer.getByRole('button', { name: '选择卡片 glasses', exact: true }).click()
+  await drawer.getByRole('button', { name: '选择卡片 glasses', exact: true }).click()
+  await drawer.locator('[data-add-selected]').click()
   await page.waitForTimeout(600)
+  const selectedCanvasWords = await drawer.locator('[data-editor-entry][data-entry-word]').evaluateAll((els) => els.map((el) => el.getAttribute('data-entry-word')))
+  check(
+    'desktop: multi select and deselect adds only chosen cards',
+    JSON.stringify(selectedCanvasWords) === JSON.stringify(['plant', 'coffee']),
+    JSON.stringify(selectedCanvasWords),
+  )
+
+  // 每张卡片备注 + 独立文字块
+  const plantNote = drawer.getByRole('textbox', { name: 'plant 的卡片备注' })
+  await plantNote.fill('A little progress, each day.')
+  await plantNote.evaluate((el) => el.blur())
+  await page.getByText('已保存「plant」的文字备注').waitFor({ timeout: 5000 })
+  await drawer.locator('[data-add-editor-text]').click()
+  const independentText = drawer.getByRole('textbox', { name: '独立文字块内容' })
+  await independentText.fill('Keep the words you truly need.')
+  await page.waitForTimeout(350)
+  const storedEditor = await page.evaluate(() => localStorage.getItem('wj_journal_editor_v1') || '')
+  check(
+    'desktop: card note and independent text block are saved',
+    (await fetchJournalItems()).find((item) => item.word === 'plant')?.note === 'A little progress, each day.' && storedEditor.includes('Keep the words you truly need.'),
+    storedEditor.slice(0, 220),
+  )
+
+  // 调整顺序、从画布移除、重新添加（不删除原收藏）
+  await drawer.getByRole('button', { name: '下移 plant', exact: true }).click()
+  const reorderedWords = await drawer.locator('[data-editor-entry][data-entry-word]').evaluateAll((els) => els.map((el) => el.getAttribute('data-entry-word')))
+  await drawer.getByRole('button', { name: '从画布移除 plant', exact: true }).click()
+  const afterRemove = await drawer.locator('[data-editor-entry][data-entry-word]').evaluateAll((els) => els.map((el) => el.getAttribute('data-entry-word')))
+  await drawer.getByRole('button', { name: '选择卡片 plant', exact: true }).click()
+  await drawer.locator('[data-add-selected]').click()
+  await page.waitForTimeout(400)
+  check(
+    'desktop: reorder remove and re-add canvas cards without deleting collection',
+    JSON.stringify(reorderedWords) === JSON.stringify(['coffee', 'plant']) &&
+      JSON.stringify(afterRemove) === JSON.stringify(['coffee']) &&
+      (await fetchJournalItems()).length === 5 &&
+      (await drawer.locator('[data-editor-entry][data-entry-word]').count()) === 2,
+    `${JSON.stringify(reorderedWords)} / ${JSON.stringify(afterRemove)}`,
+  )
+
+  // 点击画布贴纸仍可看词卡
+  const canvasPlant = drawer.locator('[data-editor-export] button[aria-label^="plant，"]')
+  await canvasPlant.scrollIntoViewIfNeeded()
+  await canvasPlant.click()
+  await page.locator('[role="dialog"]').waitFor({ timeout: 5000 })
+  await page.waitForTimeout(500)
   const collageDialogLabel = await page.locator('[role="dialog"]').getAttribute('aria-label')
   await shot(page, 'desktop-15-journal-wordcard.png')
-  check('desktop: collage sticker opens word card', collageDialogLabel === 'plant 词卡', String(collageDialogLabel))
+  check('desktop: canvas sticker opens word card', collageDialogLabel === 'plant 词卡', String(collageDialogLabel))
   await page.getByRole('button', { name: '关闭词卡' }).click()
+  await page.waitForTimeout(400)
+
+  // 导出前预览 + 下载：DOM 和 PNG 都只允许 plant / coffee 与手账文字
+  const exportText = await drawer.locator('[data-editor-export]').innerText()
+  const exportTextareaValues = await drawer
+    .locator('[data-editor-export] textarea')
+    .evaluateAll((els) => els.map((el) => el.value))
+  const exportCardWords = await drawer
+    .locator('[data-editor-export] [data-editor-entry][data-entry-word]')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('data-entry-word')))
+  check(
+    'desktop: export source contains only selected cards and text',
+    JSON.stringify(exportCardWords) === JSON.stringify(['coffee', 'plant']) &&
+      exportTextareaValues.includes('A little progress, each day.') &&
+      exportTextareaValues.includes('Keep the words you truly need.') &&
+      !exportText.includes('glasses') &&
+      !exportText.includes('notebook') &&
+      !exportText.includes('laptop') &&
+      !exportText.includes('bus'),
+    `cards=${JSON.stringify(exportCardWords)} notes=${JSON.stringify(exportTextareaValues)} text=${exportText.replace(/\s+/g, ' ').slice(0, 160)}`,
+  )
+  await drawer.locator('[data-preview-export]').scrollIntoViewIfNeeded()
+  await drawer.locator('[data-preview-export]').click()
+  await page.getByRole('dialog', { name: '导出手账预览' }).waitFor({ timeout: 30000 })
   await page.waitForTimeout(500)
-
-  // 自由排版：拖动 plant 后坐标写入后端；添加文字便签并保存在本机
-  const firstPage = drawer.locator('[data-journal-page="1"]')
-  await firstPage.locator('[data-layout-edit]').click()
-  const plantCollageItem = collagePlant.locator('..')
-  const plantLeftBefore = await plantCollageItem.evaluate((el) => Number.parseFloat(el.style.left))
-  const plantDragBox = await plantCollageItem.boundingBox()
-  await page.mouse.move(plantDragBox.x + plantDragBox.width / 2, plantDragBox.y + plantDragBox.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(plantDragBox.x + plantDragBox.width / 2 + 55, plantDragBox.y + plantDragBox.height / 2 + 35, { steps: 8 })
-  await page.mouse.up()
-  await page.getByText('贴纸位置已保存').waitFor({ timeout: 5000 })
-  const plantLeftAfter = await plantCollageItem.evaluate((el) => Number.parseFloat(el.style.left))
-  const positionItems = await fetchJournalItems()
-  const positionedPlant = positionItems.find((item) => item.word === 'plant')
+  await shot(page, 'desktop-18-export-preview.png')
+  const previewSize = await page.getByRole('dialog', { name: '导出手账预览' }).locator('img').evaluate((img) => ({ width: img.naturalWidth, height: img.naturalHeight }))
   check(
-    'desktop: free collage drag persists coordinates',
-    plantLeftAfter > plantLeftBefore + 20 && positionedPlant?.pos_x > 0 && positionedPlant?.pos_y > 0 && (await page.locator('[role="dialog"]').count()) === 0,
-    `left ${plantLeftBefore} → ${plantLeftAfter}; api (${positionedPlant?.pos_x}, ${positionedPlant?.pos_y})`,
+    'desktop: export preview offers download and print',
+    (await page.getByRole('button', { name: '打印长图' }).count()) === 1 &&
+      (await page.getByRole('button', { name: '下载 PNG 长图' }).count()) === 1,
   )
-  // 复位测试写入的坐标，避免影响后续桌面 / 移动端拼贴页断言
-  if (positionedPlant) {
-    await fetch(`${BASE}/api/journal/${positionedPlant.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ pos_x: 0, pos_y: 0, rotation: 0 }),
-    })
-  }
-
-  await firstPage.locator('[data-add-note]').click()
-  const noteEditor = firstPage.getByRole('textbox', { name: '文字便签内容' })
-  await noteEditor.fill('A little progress, each day.')
-  await noteEditor.evaluate((el) => el.blur())
-  await page.waitForTimeout(300)
-  const storedNoteText = await page.evaluate(() => localStorage.getItem('wj_journal_page_texts_v1') || '')
-  check(
-    'desktop: add and edit journal text note',
-    (await firstPage.locator('[data-text-note]').count()) === 1 && storedNoteText.includes('A little progress, each day.'),
-    storedNoteText.slice(0, 180),
-  )
-
-  // 导出拼贴手账页为 PNG（1500×2100 = 600×840 @2.5x）
-  const exportBtn = drawer.getByRole('button', { name: '导出第 1 页图片' })
-  await exportBtn.scrollIntoViewIfNeeded()
-  await page.waitForTimeout(250)
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 30000 }),
-    exportBtn.click(),
+    page.locator('[data-download-export]').click(),
   ])
   const exportPath = path.join(OUT, 'desktop-17-journal-export.png')
   await download.saveAs(exportPath)
   const exportedPng = fs.readFileSync(exportPath)
-  await page.getByText('已导出第 1 页 PNG').waitFor({ timeout: 5000 })
-  await page.waitForTimeout(350)
+  await page.getByText('手账长图已下载').waitFor({ timeout: 5000 })
   check(
-    'desktop: export journal page PNG',
-    download.suggestedFilename() === 'wordjournal-page-01.png' &&
+    'desktop: preview and download selected-only long PNG',
+    download.suggestedFilename().startsWith('wordjournal-selected-') &&
       exportedPng.length > 100_000 &&
       exportedPng.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) &&
-      exportedPng.readUInt32BE(16) === 1500 &&
-      exportedPng.readUInt32BE(20) === 2100,
+      exportedPng.readUInt32BE(16) === 1360 &&
+      exportedPng.readUInt32BE(16) === previewSize.width &&
+      exportedPng.readUInt32BE(20) === previewSize.height &&
+      exportedPng.readUInt32BE(20) > 1000,
     `${download.suggestedFilename()} ${exportedPng.readUInt32BE(16)}x${exportedPng.readUInt32BE(20)} ${exportedPng.length}B`,
   )
+  await page.getByRole('button', { name: '关闭导出预览' }).click()
   const exportToastClose = page.getByRole('button', { name: '关闭提示' })
   if (await exportToastClose.count()) {
     await exportToastClose.first().click()
     await page.waitForTimeout(350)
   }
 
-  // 切到「卡片」视图：保留拖动交换 / 键盘交换 / 删除 / 分页等既有能力
-  await drawer.getByRole('button', { name: '卡片', exact: true }).click()
+  // 切到「收藏管理」：保留拖动交换 / 键盘交换 / 删除 / 分页等既有能力
+  await drawer.getByRole('button', { name: '收藏管理', exact: true }).click()
   await drawer.locator('[data-journal-id]').first().waitFor({ timeout: 6000 })
   await page.waitForTimeout(900)
   await shot(page, 'desktop-16-journal-cards.png')
@@ -551,17 +577,20 @@ async function shot(page, name, fullPage = false) {
     (await busStickerImg.count()) === 1 &&
     (await busStickerImg.evaluate((el) => el.complete && el.naturalWidth > 0))
   check('desktop: classified sticker image loaded in journal', busStickerLoaded)
-  await page.locator('section[aria-label="我的手账本"]').getByRole('button', { name: '手账页', exact: true }).click()
-  await page.locator('section[aria-label="我的手账本"] [data-journal-sheet]').first().waitFor({ timeout: 6000 })
-  await page.waitForTimeout(900)
-  const busCollageImg = page.locator('section[aria-label="我的手账本"] [data-journal-sheet] img[alt="bus 贴纸"]').first()
-  const busCollageLoaded =
-    (await busCollageImg.count()) === 1 &&
-    (await busCollageImg.evaluate((el) => el.complete && el.naturalWidth > 0))
+  const drawerAfterClassify = page.locator('section[aria-label="我的手账本"]')
+  await drawerAfterClassify.getByRole('button', { name: '手账编辑', exact: true }).click()
+  await drawerAfterClassify.locator('[data-journal-editor]').waitFor({ timeout: 6000 })
+  await page.waitForTimeout(700)
+  const poolWords = await drawerAfterClassify
+    .locator('[data-pool-card]')
+    .evaluateAll((els) => els.map((el) => el.innerText.split('\n')[0].trim()))
+  const canvasWordsAfterClassify = await drawerAfterClassify
+    .locator('[data-editor-entry][data-entry-word]')
+    .evaluateAll((els) => els.map((el) => el.getAttribute('data-entry-word')))
   check(
-    'desktop: classified sticker rendered in collage page',
-    busCollageLoaded &&
-      (await page.locator('section[aria-label="我的手账本"] [data-journal-sheet]').count()) === 2,
+    'desktop: new collection stays in pool, never auto-added to canvas',
+    poolWords.length === 6 && poolWords.includes('bus') && !canvasWordsAfterClassify.includes('bus'),
+    `pool=${JSON.stringify(poolWords)} canvas=${JSON.stringify(canvasWordsAfterClassify)}`,
   )
   await page.getByRole('button', { name: '收起手账本' }).click()
   await page.waitForTimeout(500)
@@ -661,10 +690,10 @@ async function shot(page, name, fullPage = false) {
     mClassify.replace(/\s+/g, ' ').slice(0, 120),
   )
 
-  // 底部导航：手账 → 拼贴手账页（默认视图）
+  // 底部导航：手账 → 卡池 + 预览画布（收藏不自动拼图）
   await page.getByRole('navigation').getByRole('button', { name: /手账/ }).click()
   const mDrawer = page.locator('section[aria-label="我的手账本"]')
-  await mDrawer.locator('[data-journal-sheet]').first().waitFor({ timeout: 6000 })
+  await mDrawer.locator('[data-journal-editor]').waitFor({ timeout: 6000 })
   await page.waitForTimeout(1400)
   const mToastClose = page.getByRole('button', { name: '关闭提示' })
   if (await mToastClose.count()) {
@@ -674,34 +703,39 @@ async function shot(page, name, fullPage = false) {
   await shot(page, 'mobile-05-journal.png')
   const mPanel = await mDrawer.innerText()
   check('mobile: journal shows saved items', mPanel.includes('共 6 条手账贴纸'), mPanel.slice(0, 80))
-  const mMobileSheets = await mDrawer.locator('[data-journal-sheet]').count()
-  const mMobileStickers = await mDrawer.locator('[data-journal-sheet] button[aria-label*="点击查看词卡"]').count()
   check(
-    'mobile: collage pages rendered',
-    mMobileSheets === 2 && mMobileStickers === 6,
-    `sheets=${mMobileSheets} stickers=${mMobileStickers}`,
+    'mobile: pool shows all saved cards and canvas stays empty',
+    (await mDrawer.locator('[data-pool-card]').count()) === 6 &&
+      (await mDrawer.locator('[data-editor-entry]').count()) === 0 &&
+      mPanel.includes('手账素材') &&
+      mPanel.includes('勾选卡片 → 放入画布 → 预览并导出'),
+    `pool=${await mDrawer.locator('[data-pool-card]').count()} canvas=${await mDrawer.locator('[data-editor-entry]').count()}`,
   )
-  const mMobileSticker = await mDrawer
-    .locator('[data-journal-sheet] img[alt="bus 贴纸"]')
+
+  // 移动端勾选 plant → 放进画布 → 贴纸图与底部词卡
+  await mDrawer.getByRole('button', { name: '选择卡片 plant', exact: true }).click()
+  await mDrawer.locator('[data-add-selected]').click()
+  await mDrawer.locator('[data-editor-entry][data-entry-word="plant"]').waitFor({ timeout: 5000 })
+  await page.waitForTimeout(400)
+  const mCanvasImgLoaded = await mDrawer
+    .locator('[data-editor-export] img[alt="plant 贴纸"]')
     .first()
     .evaluate((el) => el.complete && el.naturalWidth > 0)
     .catch(() => false)
-  check('mobile: journal shows sticker image', Boolean(mMobileSticker))
-
-  // 移动端点击拼贴贴纸 → 底部词卡
-  const mPlantCollage = mDrawer.locator('[data-journal-sheet] button[aria-label^="plant，"]').first()
-  await mPlantCollage.scrollIntoViewIfNeeded()
+  check('mobile: selected canvas card renders sticker image', Boolean(mCanvasImgLoaded))
+  const mCanvasPlant = mDrawer.locator('[data-editor-export] button[aria-label^="plant，"]')
+  await mCanvasPlant.scrollIntoViewIfNeeded()
   await page.waitForTimeout(300)
-  await mPlantCollage.click()
+  await mCanvasPlant.click()
   await page.locator('[role="dialog"]').waitFor({ timeout: 5000 })
   await page.waitForTimeout(600)
   const mMobileDialog = await page.locator('[role="dialog"]').getAttribute('aria-label')
-  check('mobile: collage sticker opens word card', mMobileDialog === 'plant 词卡', String(mMobileDialog))
+  check('mobile: canvas sticker opens word card', mMobileDialog === 'plant 词卡', String(mMobileDialog))
   await page.getByRole('button', { name: '关闭词卡' }).click()
   await page.waitForTimeout(500)
 
-  // 切到「卡片」视图做触屏拖拽交换
-  await mDrawer.getByRole('button', { name: '卡片', exact: true }).click()
+  // 切到「收藏管理」视图做触屏拖拽交换
+  await mDrawer.getByRole('button', { name: '收藏管理', exact: true }).click()
   await mDrawer.locator('[data-journal-id]').first().waitFor({ timeout: 6000 })
   await page.waitForTimeout(600)
 

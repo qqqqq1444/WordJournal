@@ -27,18 +27,18 @@ import type { JournalItem, JournalPage, WordItem } from '../../lib/types'
 import { cn, formatTime, rotationFor } from '../../lib/utils'
 import { useAppStore } from '../../store/useAppStore'
 import { StatsPanel } from '../stats/StatsPanel'
-import { JournalPageCard, SHEET_ITEMS_PER_PAGE } from './JournalPages'
+import { JournalEditor } from './JournalEditor'
 
 const DRAG_THRESHOLD = 6
 const JOURNAL_VIEW_KEY = 'wj_journal_view'
 
-type JournalView = 'pages' | 'cards'
+type JournalView = 'editor' | 'cards'
 
 function loadJournalView(): JournalView {
   try {
-    return localStorage.getItem(JOURNAL_VIEW_KEY) === 'cards' ? 'cards' : 'pages'
+    return localStorage.getItem(JOURNAL_VIEW_KEY) === 'cards' ? 'cards' : 'editor'
   } catch {
-    return 'pages'
+    return 'editor'
   }
 }
 
@@ -295,6 +295,14 @@ function JournalTab({
     staleTime: 3000,
   })
 
+  // 编辑器的卡池需要展示全部已收藏卡片，进入后自动补齐后续分页
+  const { fetchNextPage, hasNextPage, isFetchingNextPage } = journalQuery
+  useEffect(() => {
+    if (view === 'editor' && hasNextPage && !isFetchingNextPage) {
+      void fetchNextPage()
+    }
+  }, [view, hasNextPage, isFetchingNextPage, fetchNextPage])
+
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['journal'] })
     qc.invalidateQueries({ queryKey: ['journalWords'] })
@@ -540,11 +548,6 @@ function JournalTab({
     window.addEventListener('blur', onBlur)
   }
 
-  const sheets: JournalItem[][] = []
-  for (let i = 0; i < items.length; i += SHEET_ITEMS_PER_PAGE) {
-    sheets.push(items.slice(i, i + SHEET_ITEMS_PER_PAGE))
-  }
-
   const loadMoreFooter = (
     <div className="flex justify-center pt-1">
       {journalQuery.hasNextPage ? (
@@ -591,15 +594,15 @@ function JournalTab({
           <div role="group" aria-label="手账视图" className="flex shrink-0 items-center gap-1 rounded-full bg-paper-2/90 p-1">
             <button
               type="button"
-              aria-pressed={view === 'pages'}
-              onClick={() => changeView('pages')}
+              aria-pressed={view === 'editor'}
+              onClick={() => changeView('editor')}
               className={cn(
                 'inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-xs font-bold transition-colors',
-                view === 'pages' ? 'bg-ink text-paper shadow-pill' : 'text-ink-soft hover:text-ink',
+                view === 'editor' ? 'bg-ink text-paper shadow-pill' : 'text-ink-soft hover:text-ink',
               )}
             >
               <NotebookTabs size={14} />
-              手账页
+              手账编辑
             </button>
             <button
               type="button"
@@ -611,7 +614,7 @@ function JournalTab({
               )}
             >
               <LayoutGrid size={14} />
-              卡片
+              收藏管理
             </button>
           </div>
         </div>
@@ -648,10 +651,10 @@ function JournalTab({
           {filtering ? `筛选到 ${total} 条` : `共 ${total} 条手账贴纸`}
           {debouncedQ ? ` · 关键词「${debouncedQ}」` : ''}
         </span>
-        {view === 'pages' ? (
+        {view === 'editor' ? (
           <span className="inline-flex items-center gap-1">
             <Sparkles size={12} aria-hidden="true" />
-            点击贴纸看单词 · 每页 {SHEET_ITEMS_PER_PAGE} 条 · 可导出图片
+            勾选卡片 → 放入画布 → 预览并导出
           </span>
         ) : (
           <span className="inline-flex items-center gap-1">
@@ -663,10 +666,10 @@ function JournalTab({
       </div>
 
       {journalQuery.isLoading ? (
-        view === 'pages' ? (
-          <div className="flex flex-col items-center gap-3">
-            <div className="h-9 w-48 rounded-full bg-paper-2/80" />
-            <div className="shimmer aspect-[5/7] w-full max-w-[600px] rounded-[26px] border border-white" />
+        view === 'editor' ? (
+          <div className="space-y-4">
+            <div className="shimmer h-52 rounded-[22px] border border-white" />
+            <div className="shimmer mx-auto h-[420px] w-full max-w-[680px] rounded-[24px] border border-white" />
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
@@ -707,19 +710,16 @@ function JournalTab({
             </button>
           ) : null}
         </div>
-      ) : view === 'pages' ? (
-        <div className="flex flex-col items-center gap-6">
-          {sheets.map((sheetItems, pageIndex) => (
-            <JournalPageCard
-              key={`sheet-${pageIndex}-${sheetItems[0]?.id ?? 'empty'}`}
-              items={sheetItems}
-              pageIndex={pageIndex}
-              totalPages={sheets.length}
-              onOpenWord={openItem}
-            />
-          ))}
-          {loadMoreFooter}
-        </div>
+      ) : view === 'editor' ? (
+        <>
+          <JournalEditor items={items} onOpenWord={openItem} />
+          {journalQuery.isFetchingNextPage ? (
+            <div className="flex justify-center text-[11px] font-bold text-ink-soft">
+              <LoaderCircle size={14} className="mr-1.5 animate-spin" />
+              正在加载全部收藏卡片…
+            </div>
+          ) : null}
+        </>
       ) : (
         <>
           <motion.div layout className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
