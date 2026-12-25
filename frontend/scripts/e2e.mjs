@@ -226,6 +226,46 @@ async function shot(page, name, fullPage = false) {
   await page.getByRole('button', { name: '关闭词卡' }).click()
   await page.waitForTimeout(500)
 
+  // 自由排版：拖动 plant 后坐标写入后端；添加文字便签并保存在本机
+  const firstPage = drawer.locator('[data-journal-page="1"]')
+  await firstPage.locator('[data-layout-edit]').click()
+  const plantCollageItem = collagePlant.locator('..')
+  const plantLeftBefore = await plantCollageItem.evaluate((el) => Number.parseFloat(el.style.left))
+  const plantDragBox = await plantCollageItem.boundingBox()
+  await page.mouse.move(plantDragBox.x + plantDragBox.width / 2, plantDragBox.y + plantDragBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(plantDragBox.x + plantDragBox.width / 2 + 55, plantDragBox.y + plantDragBox.height / 2 + 35, { steps: 8 })
+  await page.mouse.up()
+  await page.getByText('贴纸位置已保存').waitFor({ timeout: 5000 })
+  const plantLeftAfter = await plantCollageItem.evaluate((el) => Number.parseFloat(el.style.left))
+  const positionItems = await fetchJournalItems()
+  const positionedPlant = positionItems.find((item) => item.word === 'plant')
+  check(
+    'desktop: free collage drag persists coordinates',
+    plantLeftAfter > plantLeftBefore + 20 && positionedPlant?.pos_x > 0 && positionedPlant?.pos_y > 0 && (await page.locator('[role="dialog"]').count()) === 0,
+    `left ${plantLeftBefore} → ${plantLeftAfter}; api (${positionedPlant?.pos_x}, ${positionedPlant?.pos_y})`,
+  )
+  // 复位测试写入的坐标，避免影响后续桌面 / 移动端拼贴页断言
+  if (positionedPlant) {
+    await fetch(`${BASE}/api/journal/${positionedPlant.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pos_x: 0, pos_y: 0, rotation: 0 }),
+    })
+  }
+
+  await firstPage.locator('[data-add-note]').click()
+  const noteEditor = firstPage.getByRole('textbox', { name: '文字便签内容' })
+  await noteEditor.fill('A little progress, each day.')
+  await noteEditor.evaluate((el) => el.blur())
+  await page.waitForTimeout(300)
+  const storedNoteText = await page.evaluate(() => localStorage.getItem('wj_journal_page_texts_v1') || '')
+  check(
+    'desktop: add and edit journal text note',
+    (await firstPage.locator('[data-text-note]').count()) === 1 && storedNoteText.includes('A little progress, each day.'),
+    storedNoteText.slice(0, 180),
+  )
+
   // 导出拼贴手账页为 PNG（1500×2100 = 600×840 @2.5x）
   const exportBtn = drawer.getByRole('button', { name: '导出第 1 页图片' })
   await exportBtn.scrollIntoViewIfNeeded()

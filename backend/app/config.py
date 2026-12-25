@@ -43,7 +43,7 @@ STICKERS_DIR = DATA_DIR / "stickers"
 FRONTEND_DIST = (ROOT.parent / "frontend" / "dist").resolve()
 
 APP_NAME = "WordJournal"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 # 上传与图像
 MAX_UPLOAD_BYTES = int(os.environ.get("WJ_MAX_UPLOAD_BYTES", str(10 * 1024 * 1024)))

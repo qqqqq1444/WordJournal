@@ -45,7 +45,7 @@ backend/.venv/bin/python -m pip install -r backend/requirements.txt
 
 ```powershell
 test.bat          # 后端 pytest 17 项 + 前端 oxlint + tsc/vite build
-e2e.bat           # 可选但推荐：Playwright E2E（44 项断言 + 26 张桌面/移动截图），需要本机 Edge
+e2e.bat           # 可选但推荐：Playwright E2E（46 项断言 + 26 张桌面/移动截图），需要本机 Edge
 ```
 
 非 Windows 环境等价命令：
@@ -78,7 +78,7 @@ e2e.bat           # 可选但推荐：Playwright E2E（44 项断言 + 26 张桌�
 - 新增界面文案保持中文，英文类名仅在没有中文释义时回退展示。
 - 分类判定的依据是 `sticker_url` 或非空 `predictions`（且 `!demo && !fallback`），不能只看 `predictions.length > 0`——低置信度不确定态的候选会被阈值过滤为空，但仍会生成贴纸。
 - 手账卡片拖动使用原生 Pointer Events（不引入拖拽依赖）：桌面端整卡按住移动超过 6px 开始拖动，触屏端只从左上角握把开始；只交换当前已加载的卡片，乐观更新失败必须回滚并提示；拖动结束不误开词卡；动效只使用 `transform` / `opacity` 并尊重 `prefers-reduced-motion`。
-- 拼贴手账页（`features/journal/JournalPages.tsx`）与 PNG 导出：每页最多 4 条、三套模板按页轮换；贴纸点击复用 `WordCard`；导出按需动态加载 `html-to-image`，只捕获纯视觉页面节点（导出按钮、页码工具栏等交互控件放在捕获节点之外），导出前等待贴纸图加载；新导出依赖或模板素材需同步登记 `THIRD_PARTY_NOTICES.md` 与 E2E 断言。
+- 拼贴手账页（`features/journal/JournalPages.tsx`）与 PNG 导出：每页最多 4 条、三套模板按页轮换；贴纸点击复用 `WordCard`；「自由排版」用原生 Pointer Events 拖动并把坐标写入既有 `PATCH /api/journal/{id}` 的 `pos_x` / `pos_y` / `rotation`，文字便签按页存在 `localStorage['wj_journal_page_texts_v1']`，都不要新增后端接口或表结构；导出按需动态加载 `html-to-image`，只捕获纯视觉页面节点（导出按钮、页码工具栏、虚线编辑框与文本域都要排除，导出时临时退出编辑态），导出前等待贴纸图加载；新导出依赖或模板素材需同步登记 `THIRD_PARTY_NOTICES.md` 与 E2E 断言。
 
 ### 模型与素材
 

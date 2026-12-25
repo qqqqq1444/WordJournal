@@ -1,6 +1,7 @@
-import { ImageDown, LoaderCircle, NotebookTabs } from 'lucide-react'
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { Check, ImageDown, LoaderCircle, Move, NotebookTabs, Type, X } from 'lucide-react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { WordIcon } from '../../components/WordIcon'
+import { api } from '../../lib/api'
 import { STICKER_THEME } from '../../lib/stickerTheme'
 import type { StickerTheme } from '../../lib/stickerTheme'
 import type { JournalItem } from '../../lib/types'
@@ -62,6 +63,112 @@ interface SlotBox {
   rot: number
   z: number
   variant: CardVariant
+}
+
+interface JournalTextNote {
+  id: string
+  x: number
+  y: number
+  w: number
+  h: number
+  rot: number
+  text: string
+}
+
+const JOURNAL_TEXTS_KEY = 'wj_journal_page_texts_v1'
+
+function loadTextNotes(pageIndex: number): JournalTextNote[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(JOURNAL_TEXTS_KEY) || '{}') as Record<string, JournalTextNote[]>
+    const notes = stored[String(pageIndex)]
+    if (!Array.isArray(notes)) return []
+    return notes.filter((note) => note && typeof note.id === 'string' && typeof note.text === 'string').slice(0, 20)
+  } catch {
+    return []
+  }
+}
+
+function saveTextNotes(pageIndex: number, notes: JournalTextNote[]) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(JOURNAL_TEXTS_KEY) || '{}') as Record<string, JournalTextNote[]>
+    stored[String(pageIndex)] = notes
+    localStorage.setItem(JOURNAL_TEXTS_KEY, JSON.stringify(stored))
+  } catch {
+    /* 隐私模式或存储已满时仍保留当前会话中的排版 */
+  }
+}
+
+function useSheetDrag({
+  editing,
+  scale,
+  box,
+  onMove,
+  onSave,
+}: {
+  editing: boolean
+  scale: number
+  box: { x: number; y: number; w: number; h: number }
+  onMove: (x: number, y: number) => void
+  onSave: (x: number, y: number, previousX: number, previousY: number) => void
+}) {
+  const dragRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    x: number
+    y: number
+    previousX: number
+    previousY: number
+    moved: boolean
+  } | null>(null)
+  const suppressClickRef = useRef(false)
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!editing || (event.pointerType === 'mouse' && event.button !== 0)) return
+    if ((event.target as HTMLElement).closest('textarea, [contenteditable="true"]')) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: box.x,
+      y: box.y,
+      previousX: box.x,
+      previousY: box.y,
+      moved: false,
+    }
+  }
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    const dx = (event.clientX - drag.startX) / Math.max(scale, 0.01)
+    const dy = (event.clientY - drag.startY) / Math.max(scale, 0.01)
+    if (Math.hypot(dx, dy) > 3) drag.moved = true
+    if (!drag.moved) return
+    drag.x = Math.round(Math.max(4, Math.min(SHEET_WIDTH - box.w - 4, drag.previousX + dx)))
+    drag.y = Math.round(Math.max(126, Math.min(SHEET_HEIGHT - box.h - 38, drag.previousY + dy)))
+    onMove(drag.x, drag.y)
+  }
+
+  const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    if (!drag.moved) return
+    suppressClickRef.current = true
+    onSave(drag.x, drag.y, drag.previousX, drag.previousY)
+    window.setTimeout(() => {
+      suppressClickRef.current = false
+    }, 120)
+  }
+
+  const onPointerCancel = () => {
+    dragRef.current = null
+  }
+
+  return { suppressClickRef, dragHandlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel } }
 }
 
 /** 每页 1–4 个单词的拼贴摆位（逻辑画布 600×840，导出时 2.5x） */
@@ -531,13 +638,21 @@ function CollageCard({
   slot,
   order,
   single = false,
+  editing,
+  scale,
   onOpen,
+  onMove,
+  onSave,
 }: {
   item: JournalItem
   slot: SlotBox
   order: number
   single?: boolean
+  editing: boolean
+  scale: number
   onOpen: (item: JournalItem) => void
+  onMove: (id: number, x: number, y: number) => void
+  onSave: (id: number, x: number, y: number, previousX: number, previousY: number) => void
 }) {
   const theme = STICKER_THEME[item.color] ?? STICKER_THEME.butter
   const meta = categoryMeta(item.category)
@@ -553,23 +668,101 @@ function CollageCard({
     quoteText,
     dateLabel,
   }
+  const { suppressClickRef, dragHandlers } = useSheetDrag({
+    editing,
+    scale,
+    box: slot,
+    onMove: (x, y) => onMove(item.id, x, y),
+    onSave: (x, y, previousX, previousY) => onSave(item.id, x, y, previousX, previousY),
+  })
 
   return (
     <div
-      className="absolute"
+      {...dragHandlers}
+      data-collage-item={item.id}
+      className={cn('absolute', editing && 'touch-none rounded-[18px] outline-2 outline-dashed outline-offset-4 outline-coral/55')}
       style={{ left: slot.x, top: slot.y, width: slot.w, height: slot.h, zIndex: slot.z, transform: `rotate(${slot.rot}deg)` }}
     >
       <button
         type="button"
-        onClick={() => onOpen(item)}
+        onClick={() => {
+          if (!suppressClickRef.current) onOpen(item)
+        }}
         aria-label={`${item.word}，${item.meaning}，点击查看词卡`}
-        className="group relative block h-full w-full cursor-pointer appearance-none rounded-[16px] text-left outline-none transition-transform duration-200 hover:-translate-y-1 focus-visible:-translate-y-1 motion-reduce:transition-none"
+        className={cn(
+          'group relative block h-full w-full appearance-none rounded-[16px] text-left outline-none transition-transform duration-200 motion-reduce:transition-none',
+          editing ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer hover:-translate-y-1 focus-visible:-translate-y-1',
+        )}
       >
         {slot.variant === 'photo' ? <PhotoCardBody {...bodyProps} /> : null}
         {slot.variant === 'cutout' ? <CutoutCardBody {...bodyProps} /> : null}
         {slot.variant === 'quote' ? <QuoteCardBody {...bodyProps} /> : null}
         {slot.variant === 'hero' ? <HeroCardBody {...bodyProps} /> : null}
       </button>
+    </div>
+  )
+}
+
+function TextNoteCard({
+  note,
+  editing,
+  scale,
+  onChange,
+  onSave,
+  onDelete,
+}: {
+  note: JournalTextNote
+  editing: boolean
+  scale: number
+  onChange: (id: string, changes: Partial<JournalTextNote>) => void
+  onSave: () => void
+  onDelete: (id: string) => void
+}) {
+  const { dragHandlers } = useSheetDrag({
+    editing,
+    scale,
+    box: note,
+    onMove: (x, y) => onChange(note.id, { x, y }),
+    onSave: () => onSave(),
+  })
+
+  return (
+    <div
+      {...dragHandlers}
+      data-text-note={note.id}
+      className={cn(
+        'absolute z-[8] flex flex-col rounded-[12px] border border-ink/10 bg-[#FFF7DE]/95 px-4 pb-3 pt-2 shadow-[0_10px_22px_-14px_rgba(61,64,91,0.42)]',
+        editing && 'touch-none outline-2 outline-dashed outline-offset-4 outline-coral/55',
+      )}
+      style={{ left: note.x, top: note.y, width: note.w, height: note.h, transform: `rotate(${note.rot}deg)` }}
+    >
+      <span className="tape pointer-events-none absolute -top-[8px] left-1/2 h-[16px] w-[68px] -translate-x-1/2 -rotate-[3deg] rounded-[3px] opacity-90" />
+      <div className={cn('flex h-5 shrink-0 items-center justify-between text-[8px] font-black tracking-[0.2em] text-ink/40', editing && 'cursor-grab')}>
+        <span>NOTE · 今日手账</span>
+        {editing ? (
+          <button
+            type="button"
+            aria-label="删除文字便签"
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={() => onDelete(note.id)}
+            className="flex h-5 w-5 items-center justify-center rounded-full text-ink-soft hover:bg-coral/15 hover:text-coral"
+          >
+            <X size={12} />
+          </button>
+        ) : null}
+      </div>
+      {editing ? (
+        <textarea
+          value={note.text}
+          maxLength={500}
+          aria-label="文字便签内容"
+          onChange={(event) => onChange(note.id, { text: event.target.value })}
+          onBlur={onSave}
+          className="min-h-0 w-full flex-1 resize-none bg-transparent font-display text-[14px] italic leading-[1.5] text-ink/85 outline-none"
+        />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-hidden whitespace-pre-wrap font-display text-[14px] italic leading-[1.5] text-ink/85">{note.text}</div>
+      )}
     </div>
   )
 }
@@ -659,6 +852,8 @@ export function JournalPageCard({
   const frameRef = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(1)
   const [exporting, setExporting] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [textNotes, setTextNotes] = useState<JournalTextNote[]>(() => loadTextNotes(pageIndex))
   const showToast = useAppStore((s) => s.showToast)
 
   const template = TEMPLATES[pageIndex % TEMPLATES.length]
@@ -667,6 +862,59 @@ export function JournalPageCard({
   const dateRange = dateRangeOf(items)
   const pageLabel = String(pageIndex + 1).padStart(2, '0')
   const totalNo = String(totalPages).padStart(2, '0')
+  const [positionOverrides, setPositionOverrides] = useState<Record<number, { x: number; y: number }>>({})
+  const pageSlots: Record<number, SlotBox> = Object.fromEntries(
+    items.map((item, index) => {
+      const base = slots[index]
+      const hasCustomPosition = Math.abs(item.pos_x) > 0.01 || Math.abs(item.pos_y) > 0.01
+      const saved = hasCustomPosition ? { ...base, x: item.pos_x, y: item.pos_y, rot: item.rotation } : base
+      return [item.id, { ...saved, ...positionOverrides[item.id] }]
+    }),
+  )
+
+  const moveWord = (id: number, x: number, y: number) => {
+    setPositionOverrides((current) => ({ ...current, [id]: { x, y } }))
+  }
+
+  const saveWordPosition = async (id: number, x: number, y: number, previousX: number, previousY: number) => {
+    try {
+      await api.updateJournal(id, { pos_x: x, pos_y: y, rotation: pageSlots[id]?.rot ?? 0 })
+      showToast({ message: '贴纸位置已保存', kind: 'success' })
+    } catch {
+      moveWord(id, previousX, previousY)
+      showToast({ message: '位置保存失败，已恢复原排版', kind: 'error' })
+    }
+  }
+
+  const changeTextNote = (id: string, changes: Partial<JournalTextNote>) => {
+    setTextNotes((current) => current.map((note) => (note.id === id ? { ...note, ...changes } : note)))
+  }
+
+  const addTextNote = () => {
+    const next = [
+      ...textNotes,
+      {
+        id: `note-${Date.now()}`,
+        x: 170,
+        y: 390,
+        w: 260,
+        h: 118,
+        rot: textNotes.length % 2 === 0 ? -1.5 : 1.5,
+        text: '写点什么，留住这一刻……',
+      },
+    ].slice(-20)
+    setTextNotes(next)
+    saveTextNotes(pageIndex, next)
+    setEditing(true)
+    showToast({ message: '文字便签已添加，点击文字即可编辑', kind: 'success' })
+  }
+
+  const deleteTextNote = (id: string) => {
+    const next = textNotes.filter((note) => note.id !== id)
+    setTextNotes(next)
+    saveTextNotes(pageIndex, next)
+    showToast({ message: '文字便签已删除', kind: 'info' })
+  }
 
   useLayoutEffect(() => {
     const frame = frameRef.current
@@ -684,8 +932,11 @@ export function JournalPageCard({
   const handleExport = async () => {
     const node = sheetRef.current
     if (!node || exporting) return
+    const wasEditing = editing
     setExporting(true)
+    setEditing(false)
     try {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
       await waitForSheetImages(node)
       // 按需加载导出库，避免拖慢首屏
       const { toPng } = await import('html-to-image')
@@ -714,6 +965,7 @@ export function JournalPageCard({
       showToast({ message: '导出图片失败，请稍后重试', kind: 'error' })
     } finally {
       setExporting(false)
+      setEditing(wasEditing)
     }
   }
 
@@ -726,18 +978,42 @@ export function JournalPageCard({
             手账页 {pageLabel}
             <span className="font-semibold text-ink-soft">/ {totalNo}</span>
           </span>
-          <span className="hidden truncate sm:inline">点击贴纸看单词 · 导出 PNG</span>
+          <span className="hidden truncate sm:inline">{editing ? '拖动贴纸和文字 · 点击文字编辑' : '点击贴纸看单词 · 可自由排版'}</span>
         </div>
-        <button
-          type="button"
-          disabled={exporting}
-          onClick={() => void handleExport()}
-          aria-label={`导出第 ${pageIndex + 1} 页图片`}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-ink/10 bg-white px-3.5 py-2 text-xs font-bold text-ink shadow-pill transition-colors hover:bg-butter/35 disabled:opacity-60"
-        >
-          {exporting ? <LoaderCircle size={14} className="animate-spin" /> : <ImageDown size={14} className="text-coral" />}
-          {exporting ? '正在导出…' : '导出图片'}
-        </button>
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <button
+            type="button"
+            data-layout-edit=""
+            aria-pressed={editing}
+            onClick={() => setEditing((current) => !current)}
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-bold shadow-pill transition-colors',
+              editing ? 'border-ink bg-ink text-paper' : 'border-ink/10 bg-white text-ink hover:bg-butter/35',
+            )}
+          >
+            {editing ? <Check size={14} /> : <Move size={14} className="text-coral" />}
+            {editing ? '完成排版' : '自由排版'}
+          </button>
+          <button
+            type="button"
+            data-add-note=""
+            onClick={addTextNote}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-ink/10 bg-white px-3 py-2 text-xs font-bold text-ink shadow-pill transition-colors hover:bg-butter/35"
+          >
+            <Type size={14} className="text-coral" />
+            添加文字
+          </button>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() => void handleExport()}
+            aria-label={`导出第 ${pageIndex + 1} 页图片`}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-ink/10 bg-white px-3.5 py-2 text-xs font-bold text-ink shadow-pill transition-colors hover:bg-butter/35 disabled:opacity-60"
+          >
+            {exporting ? <LoaderCircle size={14} className="animate-spin" /> : <ImageDown size={14} className="text-coral" />}
+            {exporting ? '正在导出…' : '导出图片'}
+          </button>
+        </div>
       </div>
 
       <div ref={frameRef} className="w-full max-w-[600px]">
@@ -769,10 +1045,25 @@ export function JournalPageCard({
               <CollageCard
                 key={item.id}
                 item={item}
-                slot={slots[index]}
+                slot={pageSlots[item.id] ?? slots[index]}
                 order={index + 1}
                 single={items.length === 1}
+                editing={editing}
+                scale={scale}
                 onOpen={onOpenWord}
+                onMove={moveWord}
+                onSave={(id, x, y, previousX, previousY) => void saveWordPosition(id, x, y, previousX, previousY)}
+              />
+            ))}
+            {textNotes.map((note) => (
+              <TextNoteCard
+                key={note.id}
+                note={note}
+                editing={editing}
+                scale={scale}
+                onChange={changeTextNote}
+                onSave={() => saveTextNotes(pageIndex, textNotes)}
+                onDelete={deleteTextNote}
               />
             ))}
             <SheetExtras items={items} template={template} />
